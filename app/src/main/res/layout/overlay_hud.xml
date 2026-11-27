@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overlayRoot"
+    android:layout_width="136dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/overlay_bg"
+    android:orientation="vertical"
+    android:clipToOutline="true"
+    android:paddingBottom="8dp">
+
+    <View
+        android:id="@+id/accentBar"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:background="#38BDF8" />
+
+    <TextView
+        android:id="@+id/tvLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="center"
+        android:text="LAUNCH IN"
+        android:textColor="#94A3B8"
+        android:textSize="10sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/tvMainTimer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="monospace"
+        android:gravity="center"
+        android:text="00:35.0"
+        android:textColor="#38BDF8"
+        android:textSize="24sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/tvSubTimer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="monospace"
+        android:gravity="center"
+        android:text="IMP 01:00.0"
+        android:textColor="#CBD5E1"
+        android:textSize="10sp" />
+
+    <TextView
+        android:id="@+id/btnLock"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="8dp"
+        android:layout_marginTop="6dp"
+        android:background="#3338BDF8"
+        android:gravity="center"
+        android:paddingVertical="4dp"
+        android:text="DRAG • TAP TO LOCK"
+        android:textColor="#E0F2FE"
+        android:textSize="9sp"
+        android:textStyle="bold" />
+</LinearLayout>
