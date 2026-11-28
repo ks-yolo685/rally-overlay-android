@@ -19,6 +19,9 @@ class OverlayService : Service() {
         const val EXTRA_MARCH_SEC = "march_sec"
         const val EXTRA_ALPHA = "alpha"
         const val EXTRA_BEEP = "beep"
+        const val EXTRA_SHAPE = "shape"
+        const val SHAPE_SQUARE = "square"
+        const val SHAPE_RECT = "rect"
         const val ACTION_TOGGLE_LOCK = "com.example.rallyoverlay.TOGGLE_LOCK"
         const val ACTION_STOP = "com.example.rallyoverlay.STOP"
         private const val CHANNEL_ID = "rally_overlay_channel"
@@ -33,6 +36,7 @@ class OverlayService : Service() {
     private var marchMs = 25_000L
     private var beepEnabled = true
     private var isLocked = false
+    private var currentShape = SHAPE_SQUARE
     private var lastBeepSec: Int? = null
 
     private var toneGen: ToneGenerator? = null
@@ -44,6 +48,8 @@ class OverlayService : Service() {
             handler.postDelayed(this, 100L)
         }
     }
+
+    private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
 
     override fun onCreate() {
         super.onCreate()
@@ -74,10 +80,17 @@ class OverlayService : Service() {
             marchMs = it.getIntExtra(EXTRA_MARCH_SEC, 25) * 1000L
             beepEnabled = it.getBooleanExtra(EXTRA_BEEP, true)
             val alpha = it.getFloatExtra(EXTRA_ALPHA, 0.65f).coerceIn(0.2f, 0.78f)
+            val shape = it.getStringExtra(EXTRA_SHAPE) ?: SHAPE_SQUARE
+
             if (overlayView == null) {
+                currentShape = shape
                 showOverlay(alpha)
             } else {
                 params.alpha = alpha
+                if (shape != currentShape) {
+                    currentShape = shape
+                    applyDefaultDimensions()
+                }
                 windowManager.updateViewLayout(overlayView, params)
             }
         }
@@ -93,13 +106,26 @@ class OverlayService : Service() {
         return START_STICKY
     }
 
+    private fun applyDefaultDimensions() {
+        if (currentShape == SHAPE_SQUARE) {
+            params.width = dpToPx(120)
+            params.height = dpToPx(120)
+        } else {
+            params.width = dpToPx(190)
+            params.height = dpToPx(95)
+        }
+    }
+
     private fun showOverlay(alpha: Float) {
         val view = LayoutInflater.from(this).inflate(R.layout.overlay_hud, null)
         overlayView = view
 
+        val initW = if (currentShape == SHAPE_SQUARE) dpToPx(120) else dpToPx(190)
+        val initH = if (currentShape == SHAPE_SQUARE) dpToPx(120) else dpToPx(95)
+
         params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            initW,
+            initH,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
@@ -110,6 +136,7 @@ class OverlayService : Service() {
             this.alpha = alpha
         }
 
+        // Drag anywhere on the overlay to reposition while unlocked
         var initialX = 0
         var initialY = 0
         var initialTouchX = 0f
@@ -135,6 +162,42 @@ class OverlayService : Service() {
             }
         }
 
+        // Drag bottom-right corner handle to resize
+        val resizeHandle = view.findViewById<View>(R.id.resizeHandle)
+        var initialW = initW
+        var initialH = initH
+        var resizeTouchX = 0f
+        var resizeTouchY = 0f
+
+        resizeHandle.setOnTouchListener { _, event ->
+            if (isLocked) return@setOnTouchListener false
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialW = params.width
+                    initialH = params.height
+                    resizeTouchX = event.rawX
+                    resizeTouchY = event.rawY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - resizeTouchX).toInt()
+                    val dy = (event.rawY - resizeTouchY).toInt()
+                    if (currentShape == SHAPE_SQUARE) {
+                        val delta = (dx + dy) / 2
+                        val newSize = (initialW + delta).coerceIn(dpToPx(80), dpToPx(260))
+                        params.width = newSize
+                        params.height = newSize
+                    } else {
+                        params.width = (initialW + dx).coerceIn(dpToPx(120), dpToPx(320))
+                        params.height = (initialH + dy).coerceIn(dpToPx(68), dpToPx(180))
+                    }
+                    windowManager.updateViewLayout(view, params)
+                    true
+                }
+                else -> false
+            }
+        }
+
         view.findViewById<TextView>(R.id.btnLock).setOnClickListener {
             setClickThrough(true)
         }
@@ -145,17 +208,20 @@ class OverlayService : Service() {
     private fun setClickThrough(locked: Boolean) {
         isLocked = locked
         val view = overlayView ?: return
-        val lockBtn = view.findViewById<TextView>(R.id.btnLock)
+        val lockBtn = view.findViewById<View>(R.id.btnLock)
+        val resizeHandle = view.findViewById<View>(R.id.resizeHandle)
 
         if (locked) {
             params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
             lockBtn.visibility = View.GONE
+            resizeHandle.visibility = View.GONE
         } else {
             params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
             lockBtn.visibility = View.VISIBLE
+            resizeHandle.visibility = View.VISIBLE
         }
         windowManager.updateViewLayout(view, params)
 
@@ -246,11 +312,11 @@ class OverlayService : Service() {
             this, 2, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val lockLabel = if (isLocked) "Unlock (Drag)" else "Lock (Click-Through)"
+        val lockLabel = if (isLocked) "Unlock (Move/Resize)" else "Lock (Click-Through)"
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Rally Overlay Active")
-            .setContentText(if (isLocked) "Click-through ON — taps pass to game" else "Unlocked — drag pill, then tap Lock")
+            .setContentText(if (isLocked) "Click-through ON — taps pass to game" else "Unlocked — drag corner to resize, then Lock")
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setOngoing(true)
             .addAction(0, lockLabel, lockPending)
