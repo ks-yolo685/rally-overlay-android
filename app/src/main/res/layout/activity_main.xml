@@ -118,12 +118,22 @@
             android:textColor="#F8FAFC" />
 
         <Button
-            android:id="@+id/btnLaunch"
+            android:id="@+id/btnLaunchSquare"
             android:layout_width="match_parent"
             android:layout_height="52dp"
             android:layout_marginTop="20dp"
             android:backgroundTint="#38BDF8"
-            android:text="Launch Transparent Overlay"
+            android:text="Launch Square Overlay"
+            android:textColor="#0F172A"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnLaunchRect"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#0EA5E9"
+            android:text="Launch Rectangular Overlay"
             android:textColor="#0F172A"
             android:textStyle="bold" />
 
@@ -142,7 +152,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:gravity="center"
-            android:text="Tip: Drag the pill into place, then tap Lock to enable click-through."
+            android:text="Tip: Drag the overlay into place, resize from the bottom-right corner, then tap Lock."
             android:textColor="#CBD5E1"
             android:textSize="12sp" />
     </LinearLayout>
