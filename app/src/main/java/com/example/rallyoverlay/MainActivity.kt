@@ -56,7 +56,7 @@ class MainActivity : AppCompatActivity() {
             tvStatus.text = "Target set: +3m from launch."
         }
 
-        findViewById<Button>(R.id.btnLaunch).setOnClickListener {
+        fun launchOverlay(shape: String) {
             if (!Settings.canDrawOverlays(this)) {
                 Toast.makeText(this, "Grant 'Display over other apps' permission", Toast.LENGTH_LONG).show()
                 val intent = Intent(
@@ -64,7 +64,7 @@ class MainActivity : AppCompatActivity() {
                     Uri.parse("package:$packageName")
                 )
                 startActivity(intent)
-                return@setOnClickListener
+                return
             }
 
             val marchSec = etMarch.text.toString().toIntOrNull() ?: 25
@@ -76,9 +76,19 @@ class MainActivity : AppCompatActivity() {
                 putExtra(OverlayService.EXTRA_MARCH_SEC, marchSec)
                 putExtra(OverlayService.EXTRA_ALPHA, alpha)
                 putExtra(OverlayService.EXTRA_BEEP, cbBeep.isChecked)
+                putExtra(OverlayService.EXTRA_SHAPE, shape)
             }
             ContextCompat.startForegroundService(this, svcIntent)
-            tvStatus.text = "Overlay running! Drag into corner, then tap LOCK."
+            val label = if (shape == OverlayService.SHAPE_SQUARE) "Square" else "Rectangular"
+            tvStatus.text = "$label overlay running! Drag into place, then tap LOCK."
+        }
+
+        findViewById<Button>(R.id.btnLaunchSquare).setOnClickListener {
+            launchOverlay(OverlayService.SHAPE_SQUARE)
+        }
+
+        findViewById<Button>(R.id.btnLaunchRect).setOnClickListener {
+            launchOverlay(OverlayService.SHAPE_RECT)
         }
 
         findViewById<Button>(R.id.btnStop).setOnClickListener {
