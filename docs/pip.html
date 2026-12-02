@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Kingshot Rally PiP</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a26;
+      --panel-2: #1a2333;
+      --border: #263248;
+      --text: #e6edf7;
+      --muted: #8a9bb5;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 15px;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .hidden { display: none !important; }
+    .card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+    }
+    h1 { font-size: 18px; color: var(--accent); text-align: center; margin-bottom: 16px; }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    input[type="text"], input[type="tel"] {
+      width: 100%;
+      background: #0d131f;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      color: var(--text);
+      font-size: 16px;
+      outline: none;
+    }
+    input:focus { border-color: var(--accent); }
+    .code-input {
+      font-family: var(--font-mono);
+      font-size: 20px !important;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      text-align: center;
+    }
+    .checks {
+      display: flex;
+      gap: 16px;
+      margin: 14px 0 18px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    button {
+      width: 100%;
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-primary { background: var(--accent); color: #06101c; border-color: var(--accent); }
+    .btn-green { background: #166534; border-color: var(--green); color: #dcfce7; }
+    .btn-red { background: #7f1d1d; border-color: var(--red); color: #fee2e2; }
+    .row-between {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .badge {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+    }
+    .badge-green { border-color: #166534; color: #4ade80; background: #052e16; }
+    .badge-amber { border-color: #92400e; color: #fbbf24; background: #451a03; }
+
+    /* Live Preview & Hidden PiP Video */
+    .preview-wrap {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #070a10;
+      margin-bottom: 14px;
+    }
+    #pip-canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    #pip-video {
+      position: fixed;
+      width: 1px;
+      height: 1px;
+      opacity: 0.01;
+      pointer-events: none;
+      bottom: 0;
+      right: 0;
+    }
+    .march-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .march-row input { flex: 1; text-align: center; font-family: var(--font-mono); }
+    .march-row button { width: auto; padding: 10px 16px; }
+    .hint { font-size: 12px; color: var(--muted); text-align: center; margin-top: 10px; line-height: 1.4; }
+    #toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--panel-2);
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 9px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+      white-space: nowrap;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+
+<!-- JOIN SCREEN -->
+<section id="join-card" class="card">
+  <h1>Kingshot Rally Overlay</h1>
+
+  <div class="field">
+    <label>Room Code (4–6 chars)</label>
+    <input id="inp-code" type="text" class="code-input" maxlength="6" placeholder="K1486X" autocomplete="off" />
+  </div>
+
+  <div class="field">
+    <label>In-Game Name (IGN)</label>
+    <input id="inp-ign" type="text" maxlength="24" placeholder="Your IGN" autocomplete="off" />
+  </div>
+
+  <div class="field">
+    <label>March Time (optional — 45 = 0:45, 130 = 1:30)</label>
+    <input id="inp-march" type="tel" placeholder="Leave blank for Standby" autocomplete="off" />
+  </div>
+
+  <div class="checks">
+    <label><input type="checkbox" id="chk-audio" /> Audio Beep</label>
+    <label><input type="checkbox" id="chk-vibe" /> Vibration</label>
+  </div>
+
+  <button id="btn-join" class="btn-primary">Connect to Room</button>
+</section>
+
+<!-- CONNECTED / PIP SCREEN -->
+<section id="live-card" class="card hidden">
+  <div class="row-between">
+    <span id="lbl-room" style="font-family:var(--font-mono); font-weight:700; color:var(--text);">ROOM: ------</span>
+    <span id="lbl-sync" class="badge badge-amber">SYNCING...</span>
+  </div>
+
+  <div class="preview-wrap">
+    <canvas id="pip-canvas" width="480" height="170"></canvas>
+  </div>
+
+  <button id="btn-pip" class="btn-green" style="margin-bottom: 12px;">Launch Floating PiP</button>
+
+  <div class="field" style="margin-bottom: 6px;">
+    <label>Update March Time (45 / 130 / 1:30)</label>
+    <div class="march-row">
+      <input id="inp-live-march" type="tel" placeholder="0:00" />
+      <button id="btn-update-march" class="btn-primary">Update</button>
+    </div>
+  </div>
+
+  <div class="checks" style="margin: 6px 0 14px;">
+    <label><input type="checkbox" id="chk-live-audio" /> Audio Beep</label>
+    <label><input type="checkbox" id="chk-live-vibe" /> Vibration</label>
+  </div>
+
+  <button id="btn-leave" class="btn-red">Leave Room</button>
+  <p class="hint">
+    Tap <b>Launch Floating PiP</b>, then switch to Kingshot. To change march time after teleporting, tap the PiP window to return here.
+  </p>
+</section>
+
+<video id="pip-video" muted playsinline autoplay></video>
+<div id="toast"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, update, remove, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+/* ============================================================================
+   1. FIREBASE INIT & CLOCK SYNC
+   ============================================================================ */
+const firebaseConfig = {
+  apiKey: "AIzaSyAGpkqfVuRg159-YHDHbndI7ff_VA4dk6A",
+  authDomain: "kingshot-rally-sync.firebaseapp.com",
+  databaseURL: "https://kingshot-rally-sync-default-rtdb.firebaseio.com",
+  projectId: "kingshot-rally-sync",
+  storageBucket: "kingshot-rally-sync.firebasestorage.app",
+  messagingSenderId: "1002738203722",
+  appId: "1:1002738203722:web:995d5a5c0ac2dd4ea17ab3",
+  measurementId: "G-0FS0ZH34W3"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+let serverOffsetMs = 0;
+const nowMs = () => Date.now() + serverOffsetMs;
+
+onValue(ref(db, ".info/serverTimeOffset"), snap => {
+  serverOffsetMs = snap.val() || 0;
+  const el = document.getElementById("lbl-sync");
+  el.textContent = `SYNCED (${serverOffsetMs >= 0 ? "+" : ""}${serverOffsetMs}ms)`;
+  el.className = "badge badge-green";
+});
+
+/* ============================================================================
+   2. STATE & SAVED PREFERENCES
+   ============================================================================ */
+const leadId = localStorage.getItem("ks_pip_leadId") || ("ios_" + Math.random().toString(36).slice(2, 10));
+localStorage.setItem("ks_pip_leadId", leadId);
+
+const state = {
+  roomCode: "",
+  ign: "",
+  marchSec: 0,
+  active: false,
+  adjustSec: 0,
+  counterWave: null,
+  roomWave: null,
+  audioEnabled: false,
+  vibeEnabled: false
+};
+
+let unsubs = [];
+let audioCtx = null;
+let lastBeepKey = "";
+let lastAbortTs = 0;
+
+// Restore saved inputs (audio & vibration default to unchecked)
+document.getElementById("inp-code").value = localStorage.getItem("ks_pip_code") || "";
+document.getElementById("inp-ign").value = localStorage.getItem("ks_pip_ign") || "";
+document.getElementById("inp-march").value = localStorage.getItem("ks_pip_march") || "";
+const savedAudio = localStorage.getItem("ks_pip_audio") === "true";
+const savedVibe = localStorage.getItem("ks_pip_vibe") === "true";
+document.getElementById("chk-audio").checked = savedAudio;
+document.getElementById("chk-vibe").checked = savedVibe;
+
+function parseTimeInput(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return 0;
+  if (s.includes(":")) {
+    const parts = s.split(":").map(p => parseInt(p, 10) || 0);
+    if (parts.length === 2) return Math.max(0, parts[0] * 60 + parts[1]);
+  }
+  const num = parseInt(s, 10);
+  if (isNaN(num) || num < 0) return 0;
+  if (s.length <= 2) return num;
+  return Math.floor(num / 100) * 60 + (num % 100);
+}
+
+function formatMMSS(sec) {
+  const s = Math.max(0, Math.round(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove("show"), 2400);
+}
+
+/* ============================================================================
+   3. OPTIONAL AUDIO BEEP & VIBRATION
+   ============================================================================ */
+function unlockAudio() {
+  if (!audioCtx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) audioCtx = new Ctx();
+  }
+  if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+}
+
+function triggerStimuli(freq = 880, durationMs = 120, pattern = [120]) {
+  if (state.audioEnabled && audioCtx) {
+    try {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.value = 0.25;
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + durationMs / 1000);
+    } catch {}
+  }
+  if (state.vibeEnabled && navigator.vibrate) {
+    navigator.vibrate(pattern);
+  }
+}
+
+/* ============================================================================
+   4. CANVAS RENDERER (DRIVES BOTH ON-PAGE PREVIEW & FLOATING PIP VIDEO)
+   ============================================================================ */
+const canvas = document.getElementById("pip-canvas");
+const ctx = canvas.getContext("2d");
+const video = document.getElementById("pip-video");
+let streamReady = false;
+
+function drawHUD(bg, border, topText, mainText, mainColor) {
+  const w = canvas.width;
+  const h = canvas.height;
+
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, w - 6, h - 6);
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  if (topText) {
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "700 24px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.fillText(topText.toUpperCase(), w / 2, 42);
+
+    ctx.fillStyle = mainColor;
+    ctx.font = "800 72px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillText(mainText, w / 2, 114);
+  } else {
+    ctx.fillStyle = mainColor;
+    ctx.font = "800 56px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.fillText(mainText, w / 2, h / 2);
+  }
+}
+
+function tickOverlay() {
+  if (!state.roomCode) return;
+  const now = nowMs();
+
+  // Priority: Paired counter wave > Global room wave (only if active & marchSec > 0)
+  const wave = state.counterWave || (state.active ? state.roomWave : null);
+
+  if (!wave || state.marchSec <= 0) {
+    drawHUD("#0d131f", "#263248", "", "STANDBY", "#64748b");
+    return;
+  }
+
+  if (wave.status === "ABORTED") {
+    const flash = Math.floor(now / 350) % 2 === 0;
+    drawHUD(flash ? "#450a0a" : "#1c0a0a", "#ef4444", wave.targetName || "WAVE", "ABORT / HOLD", "#fca5a5");
+    if (wave.pushedAtMs && wave.pushedAtMs !== lastAbortTs) {
+      lastAbortTs = wave.pushedAtMs;
+      triggerStimuli(440, 180, [150, 80, 150]);
+    }
+    return;
+  }
+
+  const label = wave.oppName ? `VS ${wave.oppName}` : (wave.targetName || "TARGET");
+  const impactMs = wave.targetImpactMs + (state.adjustSec * 1000);
+  const marchStartMs = impactMs - (state.marchSec * 1000);
+  const openAtMs = marchStartMs - (wave.rallyPrepSec * 1000);
+  const diffOpenSec = (openAtMs - now) / 1000;
+
+  if (diffOpenSec >= 1) {
+    const wholeSec = Math.floor(diffOpenSec);
+    const tenths = Math.floor((diffOpenSec - wholeSec) * 10);
+    const timeStr = `${formatMMSS(wholeSec)}.${tenths}`;
+
+    let color = "#38bdf8"; // Cyan
+    let border = "#38bdf8";
+    if (diffOpenSec <= 5) {
+      color = "#ef4444"; // Red
+      border = "#ef4444";
+      const beepKey = `${wave.pushedAtMs}_${wholeSec}`;
+      if (wholeSec >= 1 && wholeSec <= 5 && beepKey !== lastBeepKey) {
+        lastBeepKey = beepKey;
+        triggerStimuli(880, 100, [100]);
+      }
+    } else if (diffOpenSec <= 10) {
+      color = "#f59e0b"; // Amber
+      border = "#f59e0b";
+    }
+    drawHUD("#0b0f17", border, label, timeStr, color);
+  } else if (diffOpenSec > -2.5) {
+    // Seconds hit 0 (0.9s -> 0.0s) and brief hold: show NOW
+    const nowKey = `${wave.pushedAtMs}_NOW`;
+    if (nowKey !== lastBeepKey) {
+      lastBeepKey = nowKey;
+      triggerStimuli(1320, 220, [250]);
+    }
+    drawHUD("#052e16", "#22c55e", label, "NOW", "#4ade80");
+  } else if (now < marchStartMs) {
+    const rallyLeft = Math.ceil((marchStartMs - now) / 1000);
+    drawHUD("#0b0f17", "#38bdf8", `${label} • RALLY`, formatMMSS(rallyLeft), "#e6edf7");
+  } else if (now < impactMs) {
+    const deployLeft = Math.ceil((impactMs - now) / 1000);
+    drawHUD("#0b0f17", "#f59e0b", `${label} • DEPLOY`, formatMMSS(deployLeft), "#fbbf24");
+  } else {
+    drawHUD("#0d131f", "#263248", "", "STANDBY", "#64748b");
+  }
+}
+
+setInterval(tickOverlay, 100);
+
+/* ============================================================================
+   5. JOIN, SYNC, PIP LAUNCH & LEAVE
+   ============================================================================ */
+function syncStimuliCheckboxes(audio, vibe) {
+  state.audioEnabled = audio;
+  state.vibeEnabled = vibe;
+  document.getElementById("chk-audio").checked = audio;
+  document.getElementById("chk-live-audio").checked = audio;
+  document.getElementById("chk-vibe").checked = vibe;
+  document.getElementById("chk-live-vibe").checked = vibe;
+  localStorage.setItem("ks_pip_audio", String(audio));
+  localStorage.setItem("ks_pip_vibe", String(vibe));
+}
+
+document.getElementById("chk-live-audio").addEventListener("change", e => {
+  unlockAudio();
+  syncStimuliCheckboxes(e.target.checked, state.vibeEnabled);
+});
+document.getElementById("chk-live-vibe").addEventListener("change", e => {
+  syncStimuliCheckboxes(state.audioEnabled, e.target.checked);
+});
+
+document.getElementById("btn-join").addEventListener("click", async () => {
+  unlockAudio();
+  const code = document.getElementById("inp-code").value.trim().toUpperCase();
+  const ign = document.getElementById("inp-ign").value.trim();
+  const marchRaw = document.getElementById("inp-march").value.trim();
+  const marchSec = parseTimeInput(marchRaw);
+
+  if (code.length < 4 || code.length > 6) return toast("Room Code must be 4–6 characters.");
+  if (!ign) return toast("Enter your IGN.");
+
+  localStorage.setItem("ks_pip_code", code);
+  localStorage.setItem("ks_pip_ign", ign);
+  localStorage.setItem("ks_pip_march", marchRaw);
+  syncStimuliCheckboxes(
+    document.getElementById("chk-audio").checked,
+    document.getElementById("chk-vibe").checked
+  );
+
+  state.roomCode = code;
+  state.ign = ign;
+  state.marchSec = marchSec;
+  state.active = marchSec > 0;
+
+  const leadRef = ref(db, `rooms/${code}/leads/${leadId}`);
+  await update(leadRef, {
+    ign,
+    marchSec,
+    source: "app",
+    active: marchSec > 0
+  });
+
+  document.getElementById("lbl-room").textContent = `ROOM: ${code} • ${ign}`;
+  document.getElementById("inp-live-march").value = marchSec > 0 ? formatMMSS(marchSec) : "";
+  document.getElementById("join-card").classList.add("hidden");
+  document.getElementById("live-card").classList.remove("hidden");
+
+  // Subscribe to global wave & own lead node (for active toggle, adjustSec, counterWave)
+  unsubs.forEach(fn => fn());
+  const u1 = onValue(ref(db, `rooms/${code}/wave`), snap => {
+    state.roomWave = snap.val() || null;
+  });
+  const u2 = onValue(leadRef, snap => {
+    const v = snap.val();
+    if (!v) return;
+    state.active = v.active !== false;
+    state.adjustSec = Number(v.adjustSec) || 0;
+    state.counterWave = v.counterWave || null;
+    if (typeof v.marchSec === "number" && v.marchSec !== state.marchSec) {
+      state.marchSec = v.marchSec;
+      if (document.activeElement !== document.getElementById("inp-live-march")) {
+        document.getElementById("inp-live-march").value = v.marchSec > 0 ? formatMMSS(v.marchSec) : "";
+      }
+    }
+  });
+  unsubs = [u1, u2];
+
+  // Prepare canvas -> video stream for PiP
+  if (!streamReady && canvas.captureStream) {
+    tickOverlay();
+    video.srcObject = canvas.captureStream(15);
+    streamReady = true;
+  }
+});
+
+document.getElementById("btn-pip").addEventListener("click", async () => {
+  unlockAudio();
+  try {
+    if (!streamReady && canvas.captureStream) {
+      tickOverlay();
+      video.srcObject = canvas.captureStream(15);
+      streamReady = true;
+    }
+    await video.play();
+    if (video.requestPictureInPicture) {
+      await video.requestPictureInPicture();
+    } else if (video.webkitSetPresentationMode) {
+      video.webkitSetPresentationMode("picture-in-picture");
+    } else {
+      toast("PiP not supported in this browser — open in Safari.");
+    }
+  } catch (err) {
+    toast("Could not start PiP. Try tapping Launch again.");
+  }
+});
+
+document.getElementById("btn-update-march").addEventListener("click", async () => {
+  const raw = document.getElementById("inp-live-march").value.trim();
+  const marchSec = parseTimeInput(raw);
+  state.marchSec = marchSec;
+  localStorage.setItem("ks_pip_march", raw);
+  document.getElementById("inp-live-march").value = marchSec > 0 ? formatMMSS(marchSec) : "";
+
+  await update(ref(db, `rooms/${state.roomCode}/leads/${leadId}`), {
+    ign: state.ign,
+    marchSec,
+    active: marchSec > 0
+  });
+  toast(marchSec > 0 ? `March updated: ${formatMMSS(marchSec)}` : "Set to STANDBY");
+});
+
+document.getElementById("btn-leave").addEventListener("click", async () => {
+  if (document.pictureInPictureElement) {
+    try { await document.exitPictureInPicture(); } catch {}
+  }
+  unsubs.forEach(fn => fn());
+  unsubs = [];
+  if (state.roomCode) {
+    await remove(ref(db, `rooms/${state.roomCode}/leads/${leadId}`));
+  }
+  state.roomCode = "";
+  state.roomWave = null;
+  state.counterWave = null;
+  document.getElementById("live-card").classList.add("hidden");
+  document.getElementById("join-card").classList.remove("hidden");
+});
+</script>
+</body>
+</html>
