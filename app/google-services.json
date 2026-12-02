@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "1002738203722",
+    "firebase_url": "https://kingshot-rally-sync-default-rtdb.firebaseio.com",
+    "project_id": "kingshot-rally-sync",
+    "storage_bucket": "kingshot-rally-sync.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1002738203722:android:728e1455737bad73a17ab3",
+        "android_client_info": {
+          "package_name": "com.example.rallyoverlay"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD5_WqJ-4QSgdqQrUYLLT0Yayv6HM5rISo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
