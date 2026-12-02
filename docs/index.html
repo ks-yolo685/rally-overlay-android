@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kingshot Rally Coordinator</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a26;
+      --panel-2: #1a2333;
+      --border: #263248;
+      --text: #e6edf7;
+      --muted: #8a9bb5;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.4;
+      min-height: 100vh;
+    }
+    button, input, select { font-family: inherit; font-size: inherit; color: var(--text); }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      border-radius: 6px;
+      padding: 6px 12px;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    }
+    button:hover { border-color: var(--accent); background: #222e42; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    input, select {
+      background: #0d131f;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      outline: none;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+
+    .hidden { display: none !important; }
+    .mono { font-family: var(--font-mono); }
+
+    /* Login Screen */
+    #login-screen { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 16px; }
+    .login-card { width: 100%; max-width: 380px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
+    .login-title { font-size: 19px; font-weight: 700; color: var(--accent); margin-bottom: 18px; text-align: center; }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    .field input { width: 100%; }
+    .code-input { font-family: var(--font-mono); font-size: 18px; letter-spacing: 3px; text-transform: uppercase; text-align: center; }
+
+    .btn-primary { background: var(--accent); color: #06101c; border-color: var(--accent); font-weight: 700; }
+    .btn-primary:hover { background: #7dd3fc; border-color: #7dd3fc; }
+    .btn-green { background: #166534; border-color: var(--green); color: #dcfce7; font-weight: 700; }
+    .btn-green:hover { background: #15803d; }
+    .btn-red { background: #7f1d1d; border-color: var(--red); color: #fee2e2; font-weight: 700; }
+    .btn-red:hover { background: #991b1b; }
+    .btn-amber { background: #78350f; border-color: var(--amber); color: #fef3c7; font-weight: 600; }
+    .btn-amber:hover { background: #92400e; }
+
+    /* Header */
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .header-left, .header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .utc-clock { font-family: var(--font-mono); font-size: 20px; font-weight: 700; color: var(--accent); letter-spacing: 1px; }
+    .badge { font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); }
+    .badge-green { border-color: #166534; color: #4ade80; background: #052e16; }
+    .badge-amber { border-color: #92400e; color: #fbbf24; background: #451a03; }
+    .badge-red { border-color: #991b1b; color: #f87171; background: #450a0a; }
+
+    /* Workspace */
+    .workspace { display: flex; gap: 14px; padding: 14px; align-items: flex-start; }
+    .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+    .opp-col {
+      width: 580px;
+      flex-shrink: 0;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    @media (max-width: 1250px) {
+      .workspace { flex-direction: column; }
+      .opp-col { width: 100%; }
+    }
+
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    .card-title {
+      font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;
+      color: var(--muted); margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+
+    .control-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+    .pill-group { display: flex; gap: 6px; flex-wrap: wrap; }
+    .pill { padding: 4px 10px; font-size: 12px; border-radius: 999px; background: #0d131f; }
+    .pill.active { background: var(--accent); color: #06101c; border-color: var(--accent); font-weight: 700; }
+
+    .wave-banner {
+      padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); background: #0d131f;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px;
+    }
+    .wave-banner.live { border-color: var(--green); background: #052e16; }
+    .wave-banner.aborted { border-color: var(--red); background: #450a0a; }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 8px 5px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+    th { font-size: 11px; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+    tr.standby td { opacity: 0.48; }
+    tr.flash-hit { animation: flashBg 0.7s ease-out; }
+    @keyframes flashBg {
+      0% { background: rgba(245, 158, 11, 0.35); }
+      100% { background: transparent; }
+    }
+
+    .num-input { width: 62px; text-align: center; font-family: var(--font-mono); padding: 4px 6px; }
+    .key-input { width: 38px; text-align: center; font-family: var(--font-mono); font-weight: 700; text-transform: uppercase; color: var(--amber); padding: 4px; }
+    .ign-input { width: 118px; padding: 4px 8px; }
+    .pair-select { width: 112px; padding: 4px 6px; font-size: 12px; }
+    .cd-cell { font-family: var(--font-mono); font-weight: 700; font-size: 14px; }
+    .cd-cyan { color: var(--accent); }
+    .cd-amber { color: var(--amber); }
+    .cd-red { color: var(--red); }
+    .cd-green { color: var(--green); }
+    .nudge-btn { padding: 2px 5px; font-size: 11px; font-family: var(--font-mono); }
+
+    .presets-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+    .preset-chip {
+      display: inline-flex; align-items: center; gap: 6px; background: var(--panel-2);
+      border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer;
+    }
+    .preset-chip:hover { border-color: var(--accent); }
+    .preset-del { color: var(--muted); font-weight: 700; }
+    .preset-del:hover { color: var(--red); }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.7);
+      display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 100;
+    }
+    .modal { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; max-width: 520px; width: 100%; padding: 20px; }
+    .modal h3 { margin-bottom: 10px; color: var(--accent); }
+    .modal ul { padding-left: 18px; margin-bottom: 14px; color: var(--muted); }
+    .modal li { margin-bottom: 6px; }
+
+    #toast {
+      position: fixed; bottom: 18px; right: 18px; background: var(--panel-2); border: 1px solid var(--accent);
+      color: var(--text); padding: 10px 14px; border-radius: 8px; font-size: 13px; z-index: 200;
+      opacity: 0; pointer-events: none; transition: opacity 0.2s;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+
+<!-- LOGIN SCREEN -->
+<section id="login-screen">
+  <div class="login-card">
+    <div class="login-title">Kingshot Rally Coordinator</div>
+
+    <div class="field">
+      <label>Room Code (4–6 characters)</label>
+      <input id="login-code" class="code-input" maxlength="6" placeholder="K1486X" autocomplete="off" />
+    </div>
+
+    <div class="field">
+      <label>Coordinator PIN (leave blank for View Only)</label>
+      <input id="login-pin" type="password" placeholder="••••" autocomplete="off" />
+    </div>
+
+    <button id="btn-enter" class="btn-primary" style="width:100%; padding:10px;">Enter Dashboard</button>
+    <p style="font-size:11px; color:var(--muted); margin-top:10px; text-align:center;">
+      Newest Coordinator PIN login takes control; previous session returns here.
+    </p>
+  </div>
+</section>
+
+<!-- MAIN DASHBOARD -->
+<div id="dashboard-screen" class="hidden">
+  <header>
+    <div class="header-left">
+      <span class="utc-clock" id="utc-clock">00:00:00</span>
+      <span class="badge badge-amber" id="sync-badge">SYNCING...</span>
+      <span class="badge mono" id="room-badge">ROOM: ------</span>
+      <button id="btn-copy-code" style="padding:3px 8px; font-size:12px;">Copy Code</button>
+    </div>
+    <div class="header-right">
+      <button id="btn-hotkeys-toggle" class="btn-amber" style="padding:4px 10px; font-size:12px;">Hotkeys: ARMED</button>
+      <button id="btn-toggle-opp">Battle Setup / Opponents</button>
+      <span class="badge" id="role-badge">COORDINATOR</span>
+      <button id="btn-help" title="Help">?</button>
+      <button id="btn-logout">Exit</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- LEFT / MAIN COLUMN -->
+    <div class="main-col">
+      <!-- WAVE CONTROL PANEL -->
+      <div class="card">
+        <div class="card-title">
+          <span>Wave Control</span>
+          <label style="font-size:12px; font-weight:400; text-transform:none; cursor:pointer;">
+            <input type="checkbox" id="chk-autopush" checked /> Auto-Push on Quick Command
+          </label>
+        </div>
+
+        <div class="control-row">
+          <input id="target-name" value="Castle" style="width:140px; font-weight:600;" placeholder="Target Name" />
+          <div class="pill-group" id="target-pills">
+            <button class="pill active" data-target="Castle">Castle</button>
+            <button class="pill" data-target="N. Turret">N. Turret</button>
+            <button class="pill" data-target="S. Turret">S. Turret</button>
+            <button class="pill" data-target="E. Turret">E. Turret</button>
+            <button class="pill" data-target="W. Turret">W. Turret</button>
+          </div>
+        </div>
+
+        <div class="control-row">
+          <span style="font-size:12px; color:var(--muted);">Rally Prep:</span>
+          <div class="pill-group" id="prep-pills">
+            <button class="pill" data-prep="0">Solo</button>
+            <button class="pill" data-prep="60">1m</button>
+            <button class="pill" data-prep="180">3m</button>
+            <button class="pill active" data-prep="300">5m</button>
+            <button class="pill" data-prep="600">10m</button>
+          </div>
+        </div>
+
+        <div class="control-row">
+          <span style="font-size:12px; color:var(--muted);">Swarm Quick Cmd:</span>
+          <button class="quick-btn" data-buf="20">+20s</button>
+          <button class="quick-btn" data-buf="30">+30s</button>
+          <button class="quick-btn" data-buf="45">+45s</button>
+          <button class="quick-btn" data-buf="60">+60s</button>
+          <span style="font-size:12px; color:var(--muted); margin-left:8px;">Target Impact (UTC):</span>
+          <input id="target-utc" class="mono" style="width:110px; text-align:center;" placeholder="HH:MM:SS" />
+        </div>
+
+        <div class="control-row" style="margin-bottom:0;">
+          <button id="btn-push" class="btn-green">PUSH LIVE</button>
+          <button id="btn-abort" class="btn-red">ABORT / HOLD</button>
+          <button id="btn-copy-chat" class="btn-amber">COPY FOR CHAT</button>
+          <span id="longest-march-info" style="font-size:12px; color:var(--muted); margin-left:auto;">
+            Active: 0 | Longest March: 0:00
+          </span>
+        </div>
+
+        <div class="wave-banner" id="wave-banner">
+          <span id="wave-status-text">No active wave pushed.</span>
+          <span class="mono" id="wave-impact-text">—</span>
+        </div>
+      </div>
+
+      <!-- LIVE ROSTER -->
+      <div class="card">
+        <div class="card-title">
+          <span>Rally Leads Roster (App + VC)</span>
+          <button id="btn-add-vc" style="font-size:12px; padding:4px 8px;">+ Add VC Lead</button>
+        </div>
+
+        <div class="presets-bar" id="presets-bar">
+          <button id="btn-save-preset" style="font-size:11px; padding:3px 8px;">+ Save Squad Preset</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:34px;">Act</th>
+                <th style="width:60px;">Src</th>
+                <th>IGN</th>
+                <th>March</th>
+                <th>Adj (s)</th>
+                <th>Mode / Target</th>
+                <th>Open At (UTC)</th>
+                <th>Countdown</th>
+                <th style="width:30px;"></th>
+              </tr>
+            </thead>
+            <tbody id="roster-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT COLLAPSIBLE BATTLE SETUP & OPPONENT TRACKER -->
+    <aside class="opp-col hidden" id="opp-drawer">
+      <div class="card-title">
+        <span>Battle Setup &amp; Opponent Counters</span>
+        <button id="btn-add-opp" style="font-size:12px; padding:4px 8px;">+ Add Opponent</button>
+      </div>
+      <p style="font-size:11px; color:var(--muted); margin-bottom:10px;">
+        Assign a <b>Key</b> and <b>Counter Lead</b> per enemy whale. When Hotkeys are <b>ARMED</b>, press the key when they open to lock <code>Now + 4:59 + March</code> (-1s reaction offset) and push <b>+1s counter</b> straight to your paired lead.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Key</th>
+              <th>Counter Lead</th>
+              <th>Hitting (UTC)</th>
+              <th>Rally CD</th>
+              <th>March</th>
+              <th>Opponent</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="opp-body"></tbody>
+        </table>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<!-- HELP MODAL -->
+<div class="modal-backdrop hidden" id="help-modal">
+  <div class="modal">
+    <h3>Quick Guide</h3>
+    <ul>
+      <li><b>Hotkey Counter Capture:</b> Open <b>Battle Setup / Opponents</b>, assign a 1-key hotkey (e.g. <code>1</code>, <code>2</code>, <code>Q</code>) and a <b>Counter Lead</b>. With <b>Hotkeys: ARMED</b>, pressing that key locks <code>4:59</code> (-1s reaction delay) and sends a <code>+1s</code> counter straight to your paired whale.</li>
+      <li><b>March Time Auto-Parser:</b> Type <code>45</code> for 45s, <code>130</code> for 1:30, or <code>1:30</code> directly.</li>
+      <li><b>Selective Squads:</b> Uncheck leads who aren't rallying—their overlays stay in <code>STANDBY</code>.</li>
+      <li><b>Coordinator Takeover:</b> Entering the Coordinator PIN automatically takes control from any previous coordinator.</li>
+    </ul>
+    <button id="btn-close-help" class="btn-primary" style="width:100%;">Got It</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, set, update, remove, onValue, off } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+/* ============================================================================
+   1. FIREBASE INIT & SERVER CLOCK SYNC
+   ============================================================================ */
+const firebaseConfig = {
+  apiKey: "AIzaSyAGpkqfVuRg159-YHDHbndI7ff_VA4dk6A",
+  authDomain: "kingshot-rally-sync.firebaseapp.com",
+  databaseURL: "https://kingshot-rally-sync-default-rtdb.firebaseio.com",
+  projectId: "kingshot-rally-sync",
+  storageBucket: "kingshot-rally-sync.firebasestorage.app",
+  messagingSenderId: "1002738203722",
+  appId: "1:1002738203722:web:995d5a5c0ac2dd4ea17ab3",
+  measurementId: "G-0FS0ZH34W3"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+let serverOffsetMs = 0;
+const mySessionId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+const nowMs = () => Date.now() + serverOffsetMs;
+
+onValue(ref(db, ".info/serverTimeOffset"), snap => {
+  serverOffsetMs = snap.val() || 0;
+  const badge = document.getElementById("sync-badge");
+  badge.textContent = `SYNCED (${serverOffsetMs >= 0 ? "+" : ""}${serverOffsetMs}ms)`;
+  badge.className = "badge badge-green";
+});
+
+/* ============================================================================
+   2. STATE & UTILITIES
+   ============================================================================ */
+const state = {
+  roomCode: "",
+  isCoordinator: false,
+  hotkeysArmed: true,
+  rallyPrepSec: 300,
+  wave: null,
+  leads: [],
+  opponents: [],
+  presets: []
+};
+
+let activeUnsubs = [];
+
+function parseTimeInput(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return 0;
+  if (s.includes(":")) {
+    const parts = s.split(":").map(p => parseInt(p, 10) || 0);
+    if (parts.length === 2) return Math.max(0, parts[0] * 60 + parts[1]);
+    if (parts.length === 3) return Math.max(0, parts[0] * 3600 + parts[1] * 60 + parts[2]);
+  }
+  const num = parseInt(s, 10);
+  if (isNaN(num) || num < 0) return 0;
+  if (s.length <= 2) return num;
+  return Math.floor(num / 100) * 60 + (num % 100);
+}
+
+function formatMMSS(totalSec) {
+  const s = Math.max(0, Math.round(totalSec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function formatUTC(ms) { return new Date(ms).toISOString().substring(11, 19); }
+
+function parseUTCToNextMs(hmsStr) {
+  const m = String(hmsStr || "").trim().match(/^(\d{1,2}):(\d{2}):(\d{2})$/);
+  if (!m) return null;
+  const now = new Date(nowMs());
+  const target = new Date(Date.UTC(
+    now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(),
+    parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)
+  ));
+  if (target.getTime() < now.getTime() - 60000) target.setUTCDate(target.getUTCDate() + 1);
+  return target.getTime();
+}
+
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+function roomRef(subPath = "") {
+  return ref(db, subPath ? `rooms/${state.roomCode}/${subPath}` : `rooms/${state.roomCode}`);
+}
+
+/* ============================================================================
+   3. LOGIN, PIN VERIFICATION & SESSION TAKEOVER
+   ============================================================================ */
+function detachRoomListeners() {
+  activeUnsubs.forEach(fn => fn());
+  activeUnsubs = [];
+}
+
+function exitToLogin(reason) {
+  detachRoomListeners();
+  state.isCoordinator = false;
+  state.roomCode = "";
+  document.getElementById("dashboard-screen").classList.add("hidden");
+  document.getElementById("login-screen").classList.remove("hidden");
+  if (reason) toast(reason);
+}
+
+document.getElementById("btn-enter").addEventListener("click", async () => {
+  const code = document.getElementById("login-code").value.trim().toUpperCase();
+  if (code.length < 4 || code.length > 6) return toast("Room Code must be 4–6 characters.");
+  const pin = document.getElementById("login-pin").value.trim();
+
+  let isCoord = false;
+  if (pin.length > 0) {
+    try {
+      await set(ref(db, `authCheck/${pin}`), nowMs());
+      isCoord = true;
+    } catch (err) {
+      return toast("Invalid Coordinator PIN.");
+    }
+  }
+
+  state.roomCode = code;
+  state.isCoordinator = isCoord;
+  try {
+    state.presets = JSON.parse(localStorage.getItem(`ks_presets_${code}`)) || [];
+  } catch { state.presets = []; }
+
+  if (isCoord) {
+    await set(roomRef("coordinatorSession"), mySessionId);
+  }
+
+  document.getElementById("room-badge").textContent = `ROOM: ${code}`;
+  const roleBadge = document.getElementById("role-badge");
+  roleBadge.textContent = isCoord ? "COORDINATOR" : "VIEW ONLY";
+  roleBadge.className = "badge " + (isCoord ? "badge-green" : "badge-amber");
+
+  // Disable write controls for view-only users
+  ["btn-push", "btn-abort", "btn-add-vc", "btn-add-opp", "btn-save-preset"].forEach(id => {
+    document.getElementById(id).disabled = !isCoord;
+  });
+
+  document.getElementById("login-screen").classList.add("hidden");
+  document.getElementById("dashboard-screen").classList.remove("hidden");
+  renderPresets();
+  attachRoomListeners();
+});
+
+function attachRoomListeners() {
+  detachRoomListeners();
+
+  // 1. Newest Coordinator Takes Over
+  const u1 = onValue(roomRef("coordinatorSession"), snap => {
+    const activeSession = snap.val();
+    if (state.isCoordinator && activeSession && activeSession !== mySessionId) {
+      exitToLogin("Another coordinator took control of this room.");
+    }
+  });
+
+  // 2. Global Wave
+  const u2 = onValue(roomRef("wave"), snap => {
+    state.wave = snap.val() || null;
+    renderWaveBanner();
+    renderRoster();
+  });
+
+  // 3. Leads Roster (App + VC)
+  const u3 = onValue(roomRef("leads"), snap => {
+    const obj = snap.val() || {};
+    state.leads = Object.entries(obj).map(([id, v]) => ({
+      id,
+      active: v.active !== false,
+      source: v.source || "app",
+      ign: v.ign || "Lead",
+      marchSec: Number(v.marchSec) || 0,
+      adjustSec: Number(v.adjustSec) || 0,
+      counterWave: v.counterWave || null
+    }));
+    renderRoster();
+    renderOpponents();
+    renderWaveBanner();
+  });
+
+  // 4. Opponents (Battle Setup)
+  const u4 = onValue(roomRef("opponents"), snap => {
+    const obj = snap.val() || {};
+    state.opponents = Object.entries(obj).map(([id, v]) => ({
+      id,
+      hotkey: v.hotkey || "",
+      name: v.name || "Opponent",
+      marchSec: Number(v.marchSec) || 0,
+      rallyEndsAtMs: v.rallyEndsAtMs || null,
+      pairedLeadId: v.pairedLeadId || null
+    }));
+    renderOpponents();
+  });
+
+  activeUnsubs = [u1, u2, u3, u4];
+}
+
+/* ============================================================================
+   4. COUNTER CAPTURE LOGIC (-1s REACTION OFFSET)
+   ============================================================================ */
+function triggerOpponentCounter(opp) {
+  if (!state.isCoordinator) return toast("View-only mode.");
+  const now = nowMs();
+  // -1s reaction delay: 5:00 rally starts at 4:59 remaining
+  const adjustedPrepSec = Math.max(0, state.rallyPrepSec - 1);
+  const rallyEndsAtMs = now + (adjustedPrepSec * 1000);
+  const oppHitMs = rallyEndsAtMs + (opp.marchSec * 1000);
+  const counterImpactMs = oppHitMs + 1000;
+
+  update(roomRef(`opponents/${opp.id}`), { rallyEndsAtMs });
+
+  const oppRow = document.querySelector(`#opp-body tr[data-opp-id="${opp.id}"]`);
+  if (oppRow) {
+    oppRow.classList.remove("flash-hit");
+    void oppRow.offsetWidth;
+    oppRow.classList.add("flash-hit");
+  }
+
+  const pairedLead = state.leads.find(l => l.id === opp.pairedLeadId);
+  if (pairedLead) {
+    const counterWave = {
+      status: "LIVE",
+      oppName: opp.name,
+      rallyPrepSec: state.rallyPrepSec,
+      targetImpactMs: counterImpactMs,
+      pushedAtMs: now
+    };
+    update(roomRef(`leads/${pairedLead.id}`), { active: true, counterWave });
+
+    const openMs = counterImpactMs - (state.rallyPrepSec + pairedLead.marchSec) * 1000;
+    const waitSec = Math.round((openMs - now) / 1000);
+    const waitMsg = waitSec >= 0 ? `OPEN IN ${waitSec}s` : `OPEN NOW!`;
+    toast(`[${opp.hotkey || "KEY"}] ${opp.name} (-1s) → ${pairedLead.ign}: ${waitMsg}`);
+  } else {
+    document.getElementById("target-utc").value = formatUTC(counterImpactMs);
+    toast(`[${opp.hotkey || "KEY"}] ${opp.name} (-1s) → Counter UTC ${formatUTC(counterImpactMs)}`);
+  }
+}
+
+/* ============================================================================
+   5. RENDERING
+   ============================================================================ */
+function getLongestActiveMarch() {
+  const active = state.leads.filter(l => l.active && l.marchSec > 0);
+  return { count: active.length, maxSec: active.reduce((acc, l) => Math.max(acc, l.marchSec), 0) };
+}
+
+function renderWaveBanner() {
+  const banner = document.getElementById("wave-banner");
+  const statusEl = document.getElementById("wave-status-text");
+  const impactEl = document.getElementById("wave-impact-text");
+  const { count, maxSec } = getLongestActiveMarch();
+  document.getElementById("longest-march-info").textContent = `Active: ${count} | Longest March: ${formatMMSS(maxSec)}`;
+
+  banner.classList.remove("live", "aborted");
+  if (!state.wave) {
+    statusEl.textContent = "No global swarm pushed. (Paired hotkey counters run independently.)";
+    impactEl.textContent = "—";
+    return;
+  }
+  if (state.wave.status === "ABORTED") {
+    banner.classList.add("aborted");
+    statusEl.textContent = `ABORTED / HOLD — ${state.wave.targetName}`;
+    impactEl.textContent = "CANCELLED";
+    return;
+  }
+  banner.classList.add("live");
+  statusEl.textContent = `LIVE SWARM → ${state.wave.targetName} (${state.wave.rallyPrepSec / 60}m rally)`;
+  impactEl.textContent = `IMPACT ${formatUTC(state.wave.targetImpactMs)} UTC`;
+}
+
+function renderPresets() {
+  const bar = document.getElementById("presets-bar");
+  bar.querySelectorAll(".preset-chip").forEach(n => n.remove());
+  state.presets.forEach((p, idx) => {
+    const chip = document.createElement("span");
+    chip.className = "preset-chip";
+    chip.innerHTML = `<span>${p.name}</span><span class="preset-del" title="Delete">&times;</span>`;
+    chip.addEventListener("click", e => {
+      if (!state.isCoordinator) return;
+      if (e.target.classList.contains("preset-del")) {
+        state.presets.splice(idx, 1);
+        localStorage.setItem(`ks_presets_${state.roomCode}`, JSON.stringify(state.presets));
+        renderPresets();
+        return;
+      }
+      state.leads.forEach(l => {
+        update(roomRef(`leads/${l.id}`), { active: p.ids.includes(l.id) });
+      });
+      toast(`Loaded preset: ${p.name}`);
+    });
+    bar.appendChild(chip);
+  });
+}
+
+function renderRoster() {
+  const tbody = document.getElementById("roster-body");
+  tbody.innerHTML = "";
+  const dis = state.isCoordinator ? "" : "disabled";
+
+  state.leads.forEach(lead => {
+    const tr = document.createElement("tr");
+    tr.dataset.id = lead.id;
+    if (!lead.active && !lead.counterWave) tr.classList.add("standby");
+
+    const srcBadge = lead.source === "app" ? "🟢 App" : "🎙️ VC";
+    const modeLabel = lead.counterWave
+      ? `<span class="badge badge-amber">vs ${lead.counterWave.oppName}</span>`
+      : (state.wave && state.wave.status === "LIVE" && lead.active
+          ? `<span class="badge badge-green">${state.wave.targetName}</span>`
+          : `<span style="color:var(--muted);font-size:12px;">—</span>`);
+
+    tr.innerHTML = `
+      <td><input type="checkbox" class="chk-active" ${lead.active ? "checked" : ""} ${dis} /></td>
+      <td style="font-size:12px;">${srcBadge}</td>
+      <td><input class="ign-input" value="${lead.ign}" ${dis} /></td>
+      <td><input class="num-input march-input" value="${formatMMSS(lead.marchSec)}" ${dis} /></td>
+      <td><input type="number" class="num-input adj-input" value="${lead.adjustSec}" style="width:50px;" ${dis} /></td>
+      <td>${modeLabel}</td>
+      <td class="mono open-utc-cell">—</td>
+      <td class="cd-cell cd-val-cell">—</td>
+      <td><button class="btn-del-lead" style="padding:2px 6px; font-size:12px;" ${dis}>&times;</button></td>
+    `;
+
+    tr.querySelector(".chk-active").addEventListener("change", e => {
+      const active = e.target.checked;
+      update(roomRef(`leads/${lead.id}`), active ? { active: true } : { active: false, counterWave: null });
+    });
+    tr.querySelector(".ign-input").addEventListener("change", e => {
+      update(roomRef(`leads/${lead.id}`), { ign: e.target.value.trim() || "Lead" });
+    });
+    tr.querySelector(".march-input").addEventListener("change", e => {
+      const marchSec = parseTimeInput(e.target.value);
+      update(roomRef(`leads/${lead.id}`), { marchSec });
+    });
+    tr.querySelector(".adj-input").addEventListener("change", e => {
+      update(roomRef(`leads/${lead.id}`), { adjustSec: parseInt(e.target.value, 10) || 0 });
+    });
+    tr.querySelector(".btn-del-lead").addEventListener("click", () => {
+      remove(roomRef(`leads/${lead.id}`));
+    });
+
+    tbody.appendChild(tr);
+  });
+}
+
+function renderOpponents() {
+  const tbody = document.getElementById("opp-body");
+  tbody.innerHTML = "";
+  const dis = state.isCoordinator ? "" : "disabled";
+
+  state.opponents.forEach(opp => {
+    const tr = document.createElement("tr");
+    tr.dataset.oppId = opp.id;
+
+    const leadOptions = [`<option value="">— Manual —</option>`]
+      .concat(state.leads.map(l => `<option value="${l.id}" ${opp.pairedLeadId === l.id ? "selected" : ""}>${l.ign}</option>`))
+      .join("");
+
+    tr.innerHTML = `
+      <td><input class="key-input opp-key-input" maxlength="1" value="${opp.hotkey || ""}" placeholder="K" ${dis} /></td>
+      <td><select class="pair-select opp-pair-select" ${dis}>${leadOptions}</select></td>
+      <td class="mono opp-hit-cell" style="font-weight:700; color:var(--amber);">—</td>
+      <td>
+        <div style="display:flex; align-items:center; gap:3px;">
+          <input class="num-input opp-cd-input" style="width:52px;" placeholder="412" ${dis} />
+          <button class="nudge-btn opp-minus" ${dis}>-1</button>
+          <button class="nudge-btn opp-plus" ${dis}>+1</button>
+        </div>
+      </td>
+      <td><input class="num-input opp-march-input" style="width:50px;" value="${formatMMSS(opp.marchSec)}" ${dis} /></td>
+      <td><input class="ign-input opp-name-input" style="width:98px;" value="${opp.name}" ${dis} /></td>
+      <td><button class="btn-del-opp" style="padding:2px 6px; font-size:12px;" ${dis}>&times;</button></td>
+    `;
+
+    tr.querySelector(".opp-key-input").addEventListener("input", e => {
+      const hotkey = e.target.value.trim().toUpperCase().slice(0, 1);
+      e.target.value = hotkey;
+      update(roomRef(`opponents/${opp.id}`), { hotkey });
+    });
+    tr.querySelector(".opp-pair-select").addEventListener("change", e => {
+      update(roomRef(`opponents/${opp.id}`), { pairedLeadId: e.target.value || null });
+    });
+
+    const cdInput = tr.querySelector(".opp-cd-input");
+    const lockCountdown = () => {
+      const sec = parseTimeInput(cdInput.value);
+      if (sec > 0) update(roomRef(`opponents/${opp.id}`), { rallyEndsAtMs: nowMs() + sec * 1000 });
+    };
+    cdInput.addEventListener("keydown", e => { if (e.key === "Enter") { lockCountdown(); cdInput.blur(); } });
+
+    tr.querySelector(".opp-minus").addEventListener("click", () => {
+      if (opp.rallyEndsAtMs) update(roomRef(`opponents/${opp.id}`), { rallyEndsAtMs: opp.rallyEndsAtMs - 1000 });
+    });
+    tr.querySelector(".opp-plus").addEventListener("click", () => {
+      if (opp.rallyEndsAtMs) update(roomRef(`opponents/${opp.id}`), { rallyEndsAtMs: opp.rallyEndsAtMs + 1000 });
+    });
+    tr.querySelector(".opp-march-input").addEventListener("change", e => {
+      update(roomRef(`opponents/${opp.id}`), { marchSec: parseTimeInput(e.target.value) });
+    });
+    tr.querySelector(".opp-name-input").addEventListener("change", e => {
+      update(roomRef(`opponents/${opp.id}`), { name: e.target.value.trim() || "Enemy" });
+    });
+    tr.querySelector(".btn-del-opp").addEventListener("click", () => {
+      remove(roomRef(`opponents/${opp.id}`));
+    });
+
+    tbody.appendChild(tr);
+  });
+}
+
+/* ============================================================================
+   6. GLOBAL HOTKEY LISTENER & LIVE 100MS TICK
+   ============================================================================ */
+document.addEventListener("keydown", e => {
+  if (!state.isCoordinator || !state.hotkeysArmed) return;
+  if (document.getElementById("dashboard-screen").classList.contains("hidden")) return;
+  const tag = (e.target.tagName || "").toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+
+  const pressed = e.key.toUpperCase();
+  const opp = state.opponents.find(o => o.hotkey && o.hotkey.toUpperCase() === pressed);
+  if (opp) {
+    e.preventDefault();
+    triggerOpponentCounter(opp);
+  }
+});
+
+setInterval(() => {
+  const now = nowMs();
+  document.getElementById("utc-clock").textContent = formatUTC(now);
+
+  document.querySelectorAll("#roster-body tr").forEach(tr => {
+    const lead = state.leads.find(l => l.id === tr.dataset.id);
+    if (!lead) return;
+    const openCell = tr.querySelector(".open-utc-cell");
+    const cdCell = tr.querySelector(".cd-val-cell");
+
+    const activeWave = lead.counterWave || (lead.active ? state.wave : null);
+    if (!activeWave) {
+      openCell.textContent = lead.active ? "—" : "STANDBY";
+      cdCell.textContent = "—";
+      cdCell.className = "cd-cell cd-val-cell";
+      return;
+    }
+    if (activeWave.status === "ABORTED") {
+      openCell.textContent = "HOLD";
+      cdCell.textContent = "CANCELLED";
+      cdCell.className = "cd-cell cd-val-cell cd-red";
+      return;
+    }
+
+    const impactMs = activeWave.targetImpactMs + (lead.adjustSec * 1000);
+    const openAtMs = impactMs - ((activeWave.rallyPrepSec + lead.marchSec) * 1000);
+    openCell.textContent = formatUTC(openAtMs);
+
+    const diffSec = (openAtMs - now) / 1000;
+    if (diffSec >= 1) {
+      cdCell.textContent = `${formatMMSS(Math.floor(diffSec))}.${Math.floor((diffSec % 1) * 10)}`;
+      cdCell.className = "cd-cell cd-val-cell " + (diffSec <= 5 ? "cd-red" : diffSec <= 10 ? "cd-amber" : "cd-cyan");
+    } else if (diffSec > -3) {
+      cdCell.textContent = "NOW";
+      cdCell.className = "cd-cell cd-val-cell cd-green";
+    } else {
+      const impactLeft = (impactMs - now) / 1000;
+      cdCell.textContent = impactLeft > 0 ? `DEPLOY ${formatMMSS(impactLeft)}` : "LANDED";
+      cdCell.className = "cd-cell cd-val-cell";
+    }
+  });
+
+  document.querySelectorAll("#opp-body tr").forEach(tr => {
+    const opp = state.opponents.find(o => o.id === tr.dataset.oppId);
+    if (!opp || !opp.rallyEndsAtMs) return;
+    const hitMs = opp.rallyEndsAtMs + opp.marchSec * 1000;
+    tr.querySelector(".opp-hit-cell").textContent = formatUTC(hitMs);
+
+    const cdInput = tr.querySelector(".opp-cd-input");
+    if (document.activeElement !== cdInput) {
+      const remSec = Math.max(0, Math.ceil((opp.rallyEndsAtMs - now) / 1000));
+      cdInput.value = formatMMSS(remSec);
+    }
+  });
+}, 100);
+
+/* ============================================================================
+   7. BUTTON EVENTS
+   ============================================================================ */
+function pushWave(targetImpactMs) {
+  if (!state.isCoordinator) return toast("View-only mode.");
+  state.leads.forEach(l => {
+    if (l.active && l.counterWave) update(roomRef(`leads/${l.id}`), { counterWave: null });
+  });
+  set(roomRef("wave"), {
+    status: "LIVE",
+    targetName: document.getElementById("target-name").value.trim() || "Target",
+    rallyPrepSec: state.rallyPrepSec,
+    targetImpactMs,
+    pushedAtMs: nowMs()
+  });
+  toast(`Pushed Swarm: Impact ${formatUTC(targetImpactMs)} UTC`);
+}
+
+document.getElementById("btn-logout").addEventListener("click", () => exitToLogin());
+document.getElementById("btn-copy-code").addEventListener("click", () => {
+  navigator.clipboard.writeText(state.roomCode);
+  toast(`Copied room code: ${state.roomCode}`);
+});
+document.getElementById("btn-hotkeys-toggle").addEventListener("click", e => {
+  state.hotkeysArmed = !state.hotkeysArmed;
+  e.target.textContent = state.hotkeysArmed ? "Hotkeys: ARMED" : "Hotkeys: OFF";
+  e.target.className = state.hotkeysArmed ? "btn-amber" : "";
+});
+document.getElementById("btn-toggle-opp").addEventListener("click", () => {
+  document.getElementById("opp-drawer").classList.toggle("hidden");
+});
+document.getElementById("btn-help").addEventListener("click", () => document.getElementById("help-modal").classList.remove("hidden"));
+document.getElementById("btn-close-help").addEventListener("click", () => document.getElementById("help-modal").classList.add("hidden"));
+
+document.querySelectorAll("#target-pills .pill").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#target-pills .pill").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("target-name").value = btn.dataset.target;
+  });
+});
+
+document.querySelectorAll("#prep-pills .pill").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#prep-pills .pill").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    state.rallyPrepSec = parseInt(btn.dataset.prep, 10);
+  });
+});
+
+document.querySelectorAll(".quick-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const buf = parseInt(btn.dataset.buf, 10);
+    const { maxSec } = getLongestActiveMarch();
+    const targetMs = nowMs() + (state.rallyPrepSec + maxSec + buf) * 1000;
+    document.getElementById("target-utc").value = formatUTC(targetMs);
+    if (document.getElementById("chk-autopush").checked) pushWave(targetMs);
+  });
+});
+
+document.getElementById("btn-push").addEventListener("click", () => {
+  const ms = parseUTCToNextMs(document.getElementById("target-utc").value);
+  if (!ms) return toast("Enter a valid Target Impact UTC (HH:MM:SS) or use Quick Command.");
+  pushWave(ms);
+});
+
+document.getElementById("btn-abort").addEventListener("click", () => {
+  if (!state.isCoordinator) return toast("View-only mode.");
+  state.leads.forEach(l => {
+    if (l.counterWave) update(roomRef(`leads/${l.id}`), { counterWave: null });
+  });
+  set(roomRef("wave"), {
+    status: "ABORTED",
+    targetName: document.getElementById("target-name").value.trim() || "Target",
+    rallyPrepSec: state.rallyPrepSec,
+    targetImpactMs: 0,
+    pushedAtMs: nowMs()
+  });
+  toast("ABORT / HOLD broadcast sent!");
+});
+
+document.getElementById("btn-copy-chat").addEventListener("click", () => {
+  const active = state.leads.filter(l => l.active && (l.counterWave || (state.wave && state.wave.status === "LIVE")));
+  if (!active.length) return toast("No active wave or counter to copy.");
+  const lines = active.map(l => {
+    const w = l.counterWave || state.wave;
+    const openMs = w.targetImpactMs + l.adjustSec * 1000 - (w.rallyPrepSec + l.marchSec) * 1000;
+    const label = l.counterWave ? `vs ${l.counterWave.oppName}` : w.targetName;
+    return `• ${l.ign} (${label}): OPEN @ ${formatUTC(openMs)} UTC → HIT ${formatUTC(w.targetImpactMs + l.adjustSec * 1000)}`;
+  });
+  navigator.clipboard.writeText(lines.join("\n"));
+  toast("Copied rally schedule for alliance chat!");
+});
+
+document.getElementById("btn-add-vc").addEventListener("click", () => {
+  const id = "vc_" + Date.now();
+  set(roomRef(`leads/${id}`), { active: true, source: "vc", ign: "VC Lead", marchSec: 30, adjustSec: 0 });
+});
+
+document.getElementById("btn-save-preset").addEventListener("click", () => {
+  const name = prompt("Squad preset name (e.g. Castle 3):");
+  if (!name) return;
+  state.presets.push({ name: name.trim(), ids: state.leads.filter(l => l.active).map(l => l.id) });
+  localStorage.setItem(`ks_presets_${state.roomCode}`, JSON.stringify(state.presets));
+  renderPresets();
+});
+
+document.getElementById("btn-add-opp").addEventListener("click", () => {
+  const id = "opp_" + Date.now();
+  set(roomRef(`opponents/${id}`), { hotkey: "", name: "Opponent", marchSec: 30, rallyEndsAtMs: null, pairedLeadId: null });
+});
+</script>
+</body>
+</html>
