@@ -29,6 +29,7 @@ class OverlayService : Service() {
         const val ACTION_SET_MARCH = "ACTION_SET_MARCH"
         const val ACTION_TOGGLE_LOCK = "ACTION_TOGGLE_LOCK"
         const val ACTION_UPDATE_SCALE = "ACTION_UPDATE_SCALE"
+        const val ACTION_END_PREVIEW = "ACTION_END_PREVIEW"
         const val ACTION_STOP = "ACTION_STOP"
         const val KEY_MARCH_REPLY = "KEY_MARCH_REPLY"
         const val CHANNEL_ID = "ks_rally_overlay_channel"
