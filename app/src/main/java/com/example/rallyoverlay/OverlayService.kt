@@ -62,6 +62,7 @@ class OverlayService : Service() {
     private var leadId = ""
     private var marchSec = 0
     private var active = false
+    private var isPreviewMode = false
     private var adjustSec = 0
     private var audioEnabled = false
     private var vibeEnabled = false
@@ -111,15 +112,22 @@ class OverlayService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            ACTION_TOGGLE_LOCK -> {
-                isLocked = !isLocked
-                applyLockState()
-                updateNotification()
-                return START_STICKY
-            }
             ACTION_UPDATE_SCALE -> {
-                if (roomCode.isEmpty()) {
-                    stopSelf()
+    overlayScale = intent.getFloatExtra("scale", overlayScale).coerceIn(0.7f, 1.8f)
+    applyOverlayScale()
+    if (roomCode.isEmpty()) {
+        isPreviewMode = true
+        renderPill("#CC0B0F17", "#38BDF8", "CASTLE (PREVIEW)", "0:45.3", "#38BDF8")
+    }
+    return START_STICKY
+}
+ACTION_END_PREVIEW -> {
+    if (isPreviewMode && roomCode.isEmpty()) {
+        stopSelf()
+        return START_NOT_STICKY
+    }
+    return START_STICKY
+}
                     return START_NOT_STICKY
                 }
                 overlayScale = intent.getFloatExtra("scale", overlayScale).coerceIn(0.7f, 1.8f)
