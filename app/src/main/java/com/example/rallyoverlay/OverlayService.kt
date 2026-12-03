@@ -1,63 +1,102 @@
 package com.example.rallyoverlay
 
 import android.app.*
+import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.*
 import android.view.*
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
+import androidx.core.app.RemoteInput
+import com.google.firebase.database.*
+import java.util.UUID
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
 
 class OverlayService : Service() {
 
     companion object {
-        const val EXTRA_IMPACT_MS = "impact_ms"
-        const val EXTRA_MARCH_SEC = "march_sec"
-        const val EXTRA_ALPHA = "alpha"
-        const val EXTRA_BEEP = "beep"
-        const val EXTRA_SHAPE = "shape"
-        const val SHAPE_SQUARE = "square"
-        const val SHAPE_RECT = "rect"
-        const val ACTION_TOGGLE_LOCK = "com.example.rallyoverlay.TOGGLE_LOCK"
-        const val ACTION_STOP = "com.example.rallyoverlay.STOP"
-        private const val CHANNEL_ID = "rally_overlay_channel"
-        private const val NOTIF_ID = 1001
+        const val ACTION_START = "ACTION_START"
+        const val ACTION_SET_MARCH = "ACTION_SET_MARCH"
+        const val ACTION_TOGGLE_LOCK = "ACTION_TOGGLE_LOCK"
+        const val ACTION_STOP = "ACTION_STOP"
+        const val KEY_MARCH_REPLY = "KEY_MARCH_REPLY"
+        const val CHANNEL_ID = "ks_rally_overlay_channel"
+        const val NOTIF_ID = 1486
+        const val DB_URL = "https://kingshot-rally-sync-default-rtdb.firebaseio.com"
     }
 
+    data class WaveData(
+        val status: String = "",
+        val targetName: String = "",
+        val oppName: String = "",
+        val rallyPrepSec: Int = 300,
+        val targetImpactMs: Long = 0L,
+        val pushedAtMs: Long = 0L
+    )
+
     private lateinit var windowManager: WindowManager
-    private var overlayView: View? = null
-    private lateinit var params: WindowManager.LayoutParams
+    private lateinit var overlayLayout: LinearLayout
+    private lateinit var topLabel: TextView
+    private lateinit var mainLabel: TextView
+    private lateinit var layoutParams: WindowManager.LayoutParams
+    private lateinit var overlayBg: GradientDrawable
 
-    private var impactTimeMs = System.currentTimeMillis() + 60_000L
-    private var marchMs = 25_000L
-    private var beepEnabled = true
-    private var isLocked = false
-    private var currentShape = SHAPE_SQUARE
-    private var lastBeepSec: Int? = null
-
-    private var toneGen: ToneGenerator? = null
     private val handler = Handler(Looper.getMainLooper())
+    private var toneGen: ToneGenerator? = null
+
+    private var roomCode = ""
+    private var ign = ""
+    private var leadId = ""
+    private var marchSec = 0
+    private var active = false
+    private var adjustSec = 0
+    private var audioEnabled = false
+    private var vibeEnabled = false
+    private var isLocked = false
+
+    private var serverOffsetMs = 0L
+    private var roomWave: WaveData? = null
+    private var counterWave: WaveData? = null
+    private var lastBeepKey = ""
+    private var lastAbortTs = 0L
+
+    private var db: FirebaseDatabase? = null
+    private var offsetRef: DatabaseReference? = null
+    private var waveRef: DatabaseReference? = null
+    private var leadRef: DatabaseReference? = null
+    private var offsetListener: ValueEventListener? = null
+    private var waveListener: ValueEventListener? = null
+    private var leadListener: ValueEventListener? = null
 
     private val tickRunnable = object : Runnable {
         override fun run() {
-            updateTimerUI()
+            updateOverlayTick()
             handler.postDelayed(this, 100L)
         }
     }
 
-    private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
+    override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        try {
-            toneGen = ToneGenerator(AudioManager.STREAM_MUSIC, 80)
-        } catch (_: Exception) {}
+        val prefs = getSharedPreferences("ks_rally_prefs", Context.MODE_PRIVATE)
+        leadId = prefs.getString("leadId", null) ?: ("and_" + UUID.randomUUID().toString().take(8)).also {
+            prefs.edit().putString("leadId", it).apply()
+        }
         createNotificationChannel()
+        createOverlayView()
+        try {
+            toneGen = ToneGenerator(AudioManager.STREAM_ALARM, 80)
+        } catch (_: Exception) {}
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -67,276 +106,356 @@ class OverlayService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_TOGGLE_LOCK -> {
-                setClickThrough(!isLocked)
+                isLocked = !isLocked
+                applyLockState()
+                updateNotification()
                 return START_STICKY
             }
-        }
-
-        intent?.let {
-            if (it.hasExtra(EXTRA_IMPACT_MS)) {
-                impactTimeMs = it.getLongExtra(EXTRA_IMPACT_MS, impactTimeMs)
-                lastBeepSec = null
-            }
-            marchMs = it.getIntExtra(EXTRA_MARCH_SEC, 25) * 1000L
-            beepEnabled = it.getBooleanExtra(EXTRA_BEEP, true)
-            val alpha = it.getFloatExtra(EXTRA_ALPHA, 0.65f).coerceIn(0.2f, 0.78f)
-            val shape = it.getStringExtra(EXTRA_SHAPE) ?: SHAPE_SQUARE
-
-            if (overlayView == null) {
-                currentShape = shape
-                showOverlay(alpha)
-            } else {
-                params.alpha = alpha
-                if (shape != currentShape) {
-                    currentShape = shape
-                    applyDefaultDimensions()
+            ACTION_SET_MARCH -> {
+                val input = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_MARCH_REPLY)?.toString()
+                if (input != null) {
+                    val parsed = parseTimeInput(input)
+                    marchSec = parsed
+                    active = parsed > 0
+                    getSharedPreferences("ks_rally_prefs", Context.MODE_PRIVATE)
+                        .edit().putString("marchRaw", input.trim()).apply()
+                    leadRef?.updateChildren(
+                        mapOf("ign" to ign, "marchSec" to marchSec, "active" to active)
+                    )
+                    updateNotification()
                 }
-                windowManager.updateViewLayout(overlayView, params)
+                return START_STICKY
+            }
+            else -> {
+                roomCode = intent?.getStringExtra("roomCode") ?: roomCode
+                ign = intent?.getStringExtra("ign") ?: ign
+                val marchRaw = intent?.getStringExtra("marchRaw") ?: ""
+                marchSec = parseTimeInput(marchRaw)
+                active = marchSec > 0
+                audioEnabled = intent?.getBooleanExtra("audio", false) ?: false
+                vibeEnabled = intent?.getBooleanExtra("vibe", false) ?: false
+
+                startForeground(NOTIF_ID, buildNotification())
+                connectFirebase()
+                handler.removeCallbacks(tickRunnable)
+                handler.post(tickRunnable)
             }
         }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIF_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIF_ID, buildNotification())
-        }
-
-        handler.removeCallbacks(tickRunnable)
-        handler.post(tickRunnable)
         return START_STICKY
     }
 
-    private fun applyDefaultDimensions() {
-        if (currentShape == SHAPE_SQUARE) {
-            params.width = dpToPx(120)
-            params.height = dpToPx(120)
-        } else {
-            params.width = dpToPx(190)
-            params.height = dpToPx(95)
+    private fun connectFirebase() {
+        detachFirebase()
+        if (roomCode.isEmpty()) return
+
+        db = FirebaseDatabase.getInstance(DB_URL)
+        offsetRef = db!!.getReference(".info/serverTimeOffset")
+        offsetListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                serverOffsetMs = snapshot.getValue(Long::class.java) ?: 0L
+            }
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        offsetRef!!.addValueEventListener(offsetListener!!)
+
+        leadRef = db!!.getReference("rooms/$roomCode/leads/$leadId")
+        leadRef!!.updateChildren(
+            mapOf("ign" to ign, "marchSec" to marchSec, "source" to "app", "active" to active)
+        )
+
+        waveRef = db!!.getReference("rooms/$roomCode/wave")
+        waveListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                roomWave = parseWave(snapshot)
+            }
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        waveRef!!.addValueEventListener(waveListener!!)
+
+        leadListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                if (!snapshot.exists()) return
+                active = snapshot.child("active").getValue(Boolean::class.java) ?: true
+                adjustSec = snapshot.child("adjustSec").getValue(Int::class.java) ?: 0
+                val remoteMarch = snapshot.child("marchSec").getValue(Int::class.java)
+                if (remoteMarch != null && remoteMarch != marchSec) {
+                    marchSec = remoteMarch
+                    updateNotification()
+                }
+                counterWave = parseWave(snapshot.child("counterWave"))
+            }
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        leadRef!!.addValueEventListener(leadListener!!)
+    }
+
+    private fun parseWave(snap: DataSnapshot): WaveData? {
+        if (!snap.exists()) return null
+        val status = snap.child("status").getValue(String::class.java) ?: return null
+        return WaveData(
+            status = status,
+            targetName = snap.child("targetName").getValue(String::class.java) ?: "",
+            oppName = snap.child("oppName").getValue(String::class.java) ?: "",
+            rallyPrepSec = snap.child("rallyPrepSec").getValue(Int::class.java) ?: 300,
+            targetImpactMs = snap.child("targetImpactMs").getValue(Long::class.java) ?: 0L,
+            pushedAtMs = snap.child("pushedAtMs").getValue(Long::class.java) ?: 0L
+        )
+    }
+
+    private fun updateOverlayTick() {
+        val now = System.currentTimeMillis() + serverOffsetMs
+        val wave = counterWave ?: if (active) roomWave else null
+
+        if (wave == null || marchSec <= 0) {
+            renderPill("#CC0D131F", "#263248", "", "STANDBY", "#64748B")
+            return
+        }
+
+        if (wave.status == "ABORTED") {
+            val flash = ((now / 350L) % 2L) == 0L
+            renderPill(
+                if (flash) "#E6450A0A" else "#CC1C0A0A",
+                "#EF4444",
+                wave.targetName.ifEmpty { "WAVE" },
+                "ABORT / HOLD",
+                "#FCA5A5"
+            )
+            if (wave.pushedAtMs > 0 && wave.pushedAtMs != lastAbortTs) {
+                lastAbortTs = wave.pushedAtMs
+                triggerStimuli(ToneGenerator.TONE_SUP_ERROR, 200, longArrayOf(0, 150, 80, 150))
+            }
+            return
+        }
+
+        val label = if (wave.oppName.isNotEmpty()) "VS ${wave.oppName}" else wave.targetName.ifEmpty { "TARGET" }
+        val impactMs = wave.targetImpactMs + (adjustSec * 1000L)
+        val marchStartMs = impactMs - (marchSec * 1000L)
+        val openAtMs = marchStartMs - (wave.rallyPrepSec * 1000L)
+        val diffOpenSec = (openAtMs - now) / 1000.0
+
+        when {
+            diffOpenSec >= 1.0 -> {
+                val wholeSec = floor(diffOpenSec).toInt()
+                val tenths = floor((diffOpenSec - wholeSec) * 10.0).toInt()
+                val timeStr = "${formatMMSS(wholeSec)}.$tenths"
+                var color = "#38BDF8"
+                if (diffOpenSec <= 5.0) {
+                    color = "#EF4444"
+                    val key = "${wave.pushedAtMs}_$wholeSec"
+                    if (wholeSec in 1..5 && key != lastBeepKey) {
+                        lastBeepKey = key
+                        triggerStimuli(ToneGenerator.TONE_PROP_BEEP, 100, longArrayOf(0, 100))
+                    }
+                } else if (diffOpenSec <= 10.0) {
+                    color = "#F59E0B"
+                }
+                renderPill("#CC0B0F17", color, label, timeStr, color)
+            }
+            diffOpenSec > -2.5 -> {
+                val key = "${wave.pushedAtMs}_NOW"
+                if (key != lastBeepKey) {
+                    lastBeepKey = key
+                    triggerStimuli(ToneGenerator.TONE_PROP_ACK, 220, longArrayOf(0, 250))
+                }
+                renderPill("#E6052E16", "#22C55E", label, "NOW", "#4ADE80")
+            }
+            now < marchStartMs -> {
+                val left = ceil((marchStartMs - now) / 1000.0).toInt()
+                renderPill("#CC0B0F17", "#38BDF8", "$label • RALLY", formatMMSS(left), "#E6EDF7")
+            }
+            now < impactMs -> {
+                val left = ceil((impactMs - now) / 1000.0).toInt()
+                renderPill("#CC0B0F17", "#F59E0B", "$label • DEPLOY", formatMMSS(left), "#FBBF24")
+            }
+            else -> {
+                renderPill("#CC0D131F", "#263248", "", "STANDBY", "#64748B")
+            }
         }
     }
 
-    private fun showOverlay(alpha: Float) {
-        val view = LayoutInflater.from(this).inflate(R.layout.overlay_hud, null)
-        overlayView = view
+    private fun renderPill(bgHex: String, borderHex: String, top: String, main: String, mainHex: String) {
+        overlayBg.setColor(Color.parseColor(bgHex))
+        overlayBg.setStroke(4, Color.parseColor(borderHex))
+        if (top.isEmpty()) {
+            topLabel.visibility = View.GONE
+        } else {
+            topLabel.visibility = View.VISIBLE
+            topLabel.text = top.uppercase()
+        }
+        mainLabel.text = main
+        mainLabel.setTextColor(Color.parseColor(mainHex))
+    }
 
-        val initW = if (currentShape == SHAPE_SQUARE) dpToPx(120) else dpToPx(190)
-        val initH = if (currentShape == SHAPE_SQUARE) dpToPx(120) else dpToPx(95)
+    private fun triggerStimuli(toneType: Int, durationMs: Int, pattern: LongArray) {
+        if (audioEnabled) {
+            try { toneGen?.startTone(toneType, durationMs) } catch (_: Exception) {}
+        }
+        if (vibeEnabled) {
+            try {
+                val vib = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                vib.vibrate(VibrationEffect.createWaveform(pattern, -1))
+            } catch (_: Exception) {}
+        }
+    }
 
-        params = WindowManager.LayoutParams(
-            initW,
-            initH,
+    private fun createOverlayView() {
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        overlayBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#CC0D131F"))
+            setStroke(4, Color.parseColor("#263248"))
+            cornerRadius = 24f
+        }
+
+        overlayLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = overlayBg
+            setPadding(28, 14, 28, 14)
+        }
+
+        topLabel = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Color.parseColor("#94A3B8"))
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        mainLabel = TextView(this).apply {
+            text = "STANDBY"
+            textSize = 22f
+            setTextColor(Color.parseColor("#64748B"))
+            typeface = Typeface.MONOSPACE
+            gravity = Gravity.CENTER
+        }
+        overlayLayout.addView(topLabel)
+        overlayLayout.addView(mainLabel)
+
+        layoutParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 24
+            x = 40
             y = 180
-            this.alpha = alpha
         }
 
-        // Drag anywhere on the overlay to reposition while unlocked
-        var initialX = 0
-        var initialY = 0
-        var initialTouchX = 0f
-        var initialTouchY = 0f
-
-        view.setOnTouchListener { _, event ->
+        var initX = 0; var initY = 0
+        var touchX = 0f; var touchY = 0f
+        overlayLayout.setOnTouchListener { _, event ->
             if (isLocked) return@setOnTouchListener false
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    initialX = params.x
-                    initialY = params.y
-                    initialTouchX = event.rawX
-                    initialTouchY = event.rawY
+                    initX = layoutParams.x; initY = layoutParams.y
+                    touchX = event.rawX; touchY = event.rawY
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = initialX + (event.rawX - initialTouchX).toInt()
-                    params.y = initialY + (event.rawY - initialTouchY).toInt()
-                    windowManager.updateViewLayout(view, params)
+                    layoutParams.x = initX + (event.rawX - touchX).toInt()
+                    layoutParams.y = initY + (event.rawY - touchY).toInt()
+                    windowManager.updateViewLayout(overlayLayout, layoutParams)
                     true
                 }
                 else -> false
             }
         }
 
-        // Drag bottom-right corner handle to resize
-        val resizeHandle = view.findViewById<View>(R.id.resizeHandle)
-        var initialW = initW
-        var initialH = initH
-        var resizeTouchX = 0f
-        var resizeTouchY = 0f
-
-        resizeHandle.setOnTouchListener { _, event ->
-            if (isLocked) return@setOnTouchListener false
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    initialW = params.width
-                    initialH = params.height
-                    resizeTouchX = event.rawX
-                    resizeTouchY = event.rawY
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.rawX - resizeTouchX).toInt()
-                    val dy = (event.rawY - resizeTouchY).toInt()
-                    if (currentShape == SHAPE_SQUARE) {
-                        val delta = (dx + dy) / 2
-                        val newSize = (initialW + delta).coerceIn(dpToPx(80), dpToPx(260))
-                        params.width = newSize
-                        params.height = newSize
-                    } else {
-                        params.width = (initialW + dx).coerceIn(dpToPx(120), dpToPx(320))
-                        params.height = (initialH + dy).coerceIn(dpToPx(68), dpToPx(180))
-                    }
-                    windowManager.updateViewLayout(view, params)
-                    true
-                }
-                else -> false
-            }
-        }
-
-        view.findViewById<TextView>(R.id.btnLock).setOnClickListener {
-            setClickThrough(true)
-        }
-
-        windowManager.addView(view, params)
+        windowManager.addView(overlayLayout, layoutParams)
     }
 
-    private fun setClickThrough(locked: Boolean) {
-        isLocked = locked
-        val view = overlayView ?: return
-        val lockBtn = view.findViewById<View>(R.id.btnLock)
-        val resizeHandle = view.findViewById<View>(R.id.resizeHandle)
-
-        if (locked) {
-            params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+    private fun applyLockState() {
+        layoutParams.flags = if (isLocked) {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-            lockBtn.visibility = View.GONE
-            resizeHandle.visibility = View.GONE
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         } else {
-            params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-            lockBtn.visibility = View.VISIBLE
-            resizeHandle.visibility = View.VISIBLE
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         }
-        windowManager.updateViewLayout(view, params)
-
-        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(NOTIF_ID, buildNotification())
-    }
-
-    private fun updateTimerUI() {
-        val view = overlayView ?: return
-        val accentBar = view.findViewById<View>(R.id.accentBar)
-        val tvLabel = view.findViewById<TextView>(R.id.tvLabel)
-        val tvMain = view.findViewById<TextView>(R.id.tvMainTimer)
-        val tvSub = view.findViewById<TextView>(R.id.tvSubTimer)
-
-        val now = System.currentTimeMillis()
-        val toLaunch = (impactTimeMs - marchMs) - now
-        val toImpact = impactTimeMs - now
-
-        var colorHex = "#38BDF8"
-        var label = "LAUNCH IN"
-        var mainText = formatTime(toLaunch)
-        var subText = "IMP ${formatTime(toImpact)}"
-
-        when {
-            toLaunch in 1..10_000 -> {
-                colorHex = if (toLaunch <= 5_000) "#EF4444" else "#F59E0B"
-                val secLeft = ((toLaunch + 999) / 1000).toInt()
-                if (secLeft <= 5 && secLeft != lastBeepSec) {
-                    lastBeepSec = secLeft
-                    playBeep(ToneGenerator.TONE_PROP_BEEP, 80)
-                }
-            }
-            toLaunch in -3_000..0 -> {
-                colorHex = "#22C55E"
-                label = "SEND MARCH"
-                mainText = "LAUNCH!"
-                if (lastBeepSec != 0) {
-                    lastBeepSec = 0
-                    playBeep(ToneGenerator.TONE_PROP_ACK, 220)
-                }
-            }
-            toImpact > 0 -> {
-                colorHex = "#A855F7"
-                label = "MARCHING"
-                mainText = formatTime(toImpact)
-                subText = "MARCH SENT"
-            }
-            else -> {
-                colorHex = "#64748B"
-                label = "COMPLETE"
-                mainText = "00:00.0"
-                subText = "WAITING"
-            }
-        }
-
-        val color = Color.parseColor(colorHex)
-        accentBar.setBackgroundColor(color)
-        tvLabel.text = label
-        tvMain.text = mainText
-        tvMain.setTextColor(color)
-        tvSub.text = subText
-    }
-
-    private fun playBeep(tone: Int, durationMs: Int) {
-        if (!beepEnabled) return
-        try {
-            toneGen?.startTone(tone, durationMs)
-        } catch (_: Exception) {}
-    }
-
-    private fun formatTime(ms: Long): String {
-        val clamped = ms.coerceAtLeast(0L)
-        val totalSec = clamped / 1000
-        val mins = totalSec / 60
-        val secs = totalSec % 60
-        val tenths = (clamped % 1000) / 100
-        return String.format("%02d:%02d.%d", mins, secs, tenths)
+        windowManager.updateViewLayout(overlayLayout, layoutParams)
     }
 
     private fun buildNotification(): Notification {
-        val lockIntent = Intent(this, OverlayService::class.java).apply { action = ACTION_TOGGLE_LOCK }
+        val remoteInput = RemoteInput.Builder(KEY_MARCH_REPLY)
+            .setLabel("March (e.g. 45 or 130)")
+            .build()
+
+        val marchPending = PendingIntent.getService(
+            this, 1,
+            Intent(this, OverlayService::class.java).apply { action = ACTION_SET_MARCH },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        )
+        val marchAction = NotificationCompat.Action.Builder(
+            android.R.drawable.ic_menu_edit, "Set March", marchPending
+        ).addRemoteInput(remoteInput).build()
+
         val lockPending = PendingIntent.getService(
-            this, 1, lockIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            this, 2,
+            Intent(this, OverlayService::class.java).apply { action = ACTION_TOGGLE_LOCK },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-
-        val stopIntent = Intent(this, OverlayService::class.java).apply { action = ACTION_STOP }
         val stopPending = PendingIntent.getService(
-            this, 2, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            this, 3,
+            Intent(this, OverlayService::class.java).apply { action = ACTION_STOP },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val lockLabel = if (isLocked) "Unlock (Move/Resize)" else "Lock (Click-Through)"
+        val marchText = if (marchSec > 0) formatMMSS(marchSec) else "Standby"
+        val lockLabel = if (isLocked) "Unlock" else "Lock"
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Rally Overlay Active")
-            .setContentText(if (isLocked) "Click-through ON — taps pass to game" else "Unlocked — drag corner to resize, then Lock")
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("Room $roomCode • $ign")
+            .setContentText("March: $marchText | Overlay: ${if (isLocked) "Locked" else "Draggable"}")
             .setOngoing(true)
-            .addAction(0, lockLabel, lockPending)
-            .addAction(0, "Stop", stopPending)
+            .addAction(marchAction)
+            .addAction(android.R.drawable.ic_lock_lock, lockLabel, lockPending)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPending)
             .build()
     }
 
+    private fun updateNotification() {
+        val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        mgr.notify(NOTIF_ID, buildNotification())
+    }
+
     private fun createNotificationChannel() {
-        val channel = NotificationChannel(CHANNEL_ID, "Rally Overlay", NotificationManager.IMPORTANCE_LOW)
-        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(channel)
+        val channel = NotificationChannel(CHANNEL_ID, "Kingshot Rally Overlay", NotificationManager.IMPORTANCE_LOW)
+        val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        mgr.createNotificationChannel(channel)
+    }
+
+    private fun parseTimeInput(raw: String): Int {
+        val s = raw.trim()
+        if (s.isEmpty()) return 0
+        if (s.contains(":")) {
+            val p = s.split(":")
+            if (p.size == 2) return max(0, (p[0].toIntOrNull() ?: 0) * 60 + (p[1].toIntOrNull() ?: 0))
+        }
+        val num = s.toIntOrNull() ?: return 0
+        if (num < 0) return 0
+        return if (s.length <= 2) num else (num / 100) * 60 + (num % 100)
+    }
+
+    private fun formatMMSS(totalSec: Int): String {
+        val s = max(0, totalSec)
+        return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
+    }
+
+    private fun detachFirebase() {
+        offsetListener?.let { offsetRef?.removeEventListener(it) }
+        waveListener?.let { waveRef?.removeEventListener(it) }
+        leadListener?.let { leadRef?.removeEventListener(it) }
     }
 
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(tickRunnable)
-        overlayView?.let { windowManager.removeView(it) }
-        overlayView = null
-        toneGen?.release()
+        detachFirebase()
+        leadRef?.removeValue()
+        try { windowManager.removeView(overlayLayout) } catch (_: Exception) {}
+        try { toneGen?.release() } catch (_: Exception) {}
     }
-
-    override fun onBind(intent: Intent?): IBinder? = null
 }
