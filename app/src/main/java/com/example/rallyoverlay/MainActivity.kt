@@ -1,12 +1,18 @@
 package com.example.rallyoverlay
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputFilter
+import android.text.InputType
+import android.view.Gravity
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -14,86 +20,189 @@ import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
 
-    private var selectedTargetSec = 60
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
 
-        val etMarch = findViewById<EditText>(R.id.etMarchSec)
-        val seekOpacity = findViewById<SeekBar>(R.id.seekOpacity)
-        val tvOpacityLabel = findViewById<TextView>(R.id.tvOpacityLabel)
-        val cbBeep = findViewById<CheckBox>(R.id.cbBeep)
-        val tvStatus = findViewById<TextView>(R.id.tvStatus)
+        val prefs = getSharedPreferences("ks_rally_prefs", Context.MODE_PRIVATE)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0B0F17"))
+            setPadding(48, 80, 48, 48)
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+
+        val title = TextView(this).apply {
+            text = "Kingshot Rally Overlay"
+            textSize = 22f
+            setTextColor(Color.parseColor("#38BDF8"))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 40)
+        }
+        root.addView(title)
+
+        fun makeInput(hintText: String, saved: String, inputType: Int, maxLen: Int = 24): EditText {
+            return EditText(this).apply {
+                hint = hintText
+                setText(saved)
+                setTextColor(Color.parseColor("#E6EDF7"))
+                setHintTextColor(Color.parseColor("#64748B"))
+                this.inputType = inputType
+                filters = arrayOf(InputFilter.LengthFilter(maxLen))
+                setPadding(32, 28, 32, 28)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#131A26"))
+                    setStroke(2, Color.parseColor("#263248"))
+                    cornerRadius = 16f
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = 24 }
+            }
+        }
+
+        val codeInput = makeInput(
+            "Room Code (4–6 chars)",
+            prefs.getString("roomCode", "") ?: "",
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS,
+            6
+        )
+        val ignInput = makeInput(
+            "In-Game Name (IGN)",
+            prefs.getString("ign", "") ?: "",
+            InputType.TYPE_CLASS_TEXT,
+            24
+        )
+        val marchInput = makeInput(
+            "March Time (optional: 45 or 130)",
+            prefs.getString("marchRaw", "") ?: "",
+            InputType.TYPE_CLASS_PHONE,
+            8
+        )
+
+        root.addView(codeInput)
+        root.addView(ignInput)
+        root.addView(marchInput)
+
+        val checksRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 8; bottomMargin = 32 }
+        }
+
+        val audioCheck = CheckBox(this).apply {
+            text = "Audio Beep"
+            setTextColor(Color.parseColor("#E6EDF7"))
+            isChecked = prefs.getBoolean("audio", false)
+            setPadding(0, 0, 32, 0)
+        }
+        val vibeCheck = CheckBox(this).apply {
+            text = "Vibration"
+            setTextColor(Color.parseColor("#E6EDF7"))
+            isChecked = prefs.getBoolean("vibe", false)
+        }
+        checksRow.addView(audioCheck)
+        checksRow.addView(vibeCheck)
+        root.addView(checksRow)
+
+        val launchBtn = Button(this).apply {
+            text = "LAUNCH OVERLAY"
+            setTextColor(Color.parseColor("#06101C"))
+            textSize = 15f
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#38BDF8"))
+                cornerRadius = 16f
+            }
+            setPadding(24, 28, 24, 28)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        root.addView(launchBtn)
+
+        val stopBtn = Button(this).apply {
+            text = "STOP OVERLAY"
+            setTextColor(Color.parseColor("#FEE2E2"))
+            textSize = 14f
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#7F1D1D"))
+                cornerRadius = 16f
+            }
+            setPadding(24, 24, 24, 24)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 18 }
+        }
+        root.addView(stopBtn)
+
+        setContentView(root)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED
             ) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
-            }
-        }
-
-        seekOpacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                val pct = 20 + progress
-                tvOpacityLabel.text = "Overlay Opacity: $pct% (Max 78% for click-through)"
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
-        })
-
-        findViewById<Button>(R.id.btn45).setOnClickListener {
-            selectedTargetSec = 45
-            tvStatus.text = "Target set: +45s from launch."
-        }
-        findViewById<Button>(R.id.btn90).setOnClickListener {
-            selectedTargetSec = 90
-            tvStatus.text = "Target set: +1m 30s from launch."
-        }
-        findViewById<Button>(R.id.btn180).setOnClickListener {
-            selectedTargetSec = 180
-            tvStatus.text = "Target set: +3m from launch."
-        }
-
-        fun launchOverlay(shape: String) {
-            if (!Settings.canDrawOverlays(this)) {
-                Toast.makeText(this, "Grant 'Display over other apps' permission", Toast.LENGTH_LONG).show()
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    101
                 )
-                startActivity(intent)
-                return
+            }
+        }
+
+        launchBtn.setOnClickListener {
+            val code = codeInput.text.toString().trim().uppercase()
+            val ign = ignInput.text.toString().trim()
+            val marchRaw = marchInput.text.toString().trim()
+
+            if (code.length !in 4..6) {
+                Toast.makeText(this, "Room Code must be 4–6 characters", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (ign.isEmpty()) {
+                Toast.makeText(this, "Enter your IGN", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Enable 'Display over other apps' first", Toast.LENGTH_LONG).show()
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+                return@setOnClickListener
             }
 
-            val marchSec = etMarch.text.toString().toIntOrNull() ?: 25
-            val alpha = (20 + seekOpacity.progress) / 100f
-            val impactMs = System.currentTimeMillis() + selectedTargetSec * 1000L
+            prefs.edit()
+                .putString("roomCode", code)
+                .putString("ign", ign)
+                .putString("marchRaw", marchRaw)
+                .putBoolean("audio", audioCheck.isChecked)
+                .putBoolean("vibe", vibeCheck.isChecked)
+                .apply()
 
-            val svcIntent = Intent(this, OverlayService::class.java).apply {
-                putExtra(OverlayService.EXTRA_IMPACT_MS, impactMs)
-                putExtra(OverlayService.EXTRA_MARCH_SEC, marchSec)
-                putExtra(OverlayService.EXTRA_ALPHA, alpha)
-                putExtra(OverlayService.EXTRA_BEEP, cbBeep.isChecked)
-                putExtra(OverlayService.EXTRA_SHAPE, shape)
+            val intent = Intent(this, OverlayService::class.java).apply {
+                action = OverlayService.ACTION_START
+                putExtra("roomCode", code)
+                putExtra("ign", ign)
+                putExtra("marchRaw", marchRaw)
+                putExtra("audio", audioCheck.isChecked)
+                putExtra("vibe", vibeCheck.isChecked)
             }
-            ContextCompat.startForegroundService(this, svcIntent)
-            val label = if (shape == OverlayService.SHAPE_SQUARE) "Square" else "Rectangular"
-            tvStatus.text = "$label overlay running! Drag into place, then tap LOCK."
+            ContextCompat.startForegroundService(this, intent)
+            Toast.makeText(this, "Overlay started for $code", Toast.LENGTH_SHORT).show()
+            moveTaskToBack(true)
         }
 
-        findViewById<Button>(R.id.btnLaunchSquare).setOnClickListener {
-            launchOverlay(OverlayService.SHAPE_SQUARE)
-        }
-
-        findViewById<Button>(R.id.btnLaunchRect).setOnClickListener {
-            launchOverlay(OverlayService.SHAPE_RECT)
-        }
-
-        findViewById<Button>(R.id.btnStop).setOnClickListener {
+        stopBtn.setOnClickListener {
             stopService(Intent(this, OverlayService::class.java))
-            tvStatus.text = "Overlay stopped."
+            Toast.makeText(this, "Overlay stopped", Toast.LENGTH_SHORT).show()
         }
     }
 }
