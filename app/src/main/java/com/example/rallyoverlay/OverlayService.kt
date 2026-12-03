@@ -46,6 +46,17 @@ class OverlayService : Service() {
         val pushedAtMs: Long = 0L
     )
 
+    data class BearData(
+        val active: Boolean = false,
+        val startMs: Long = 0L,
+        val durationSec: Int = 1800,
+        val intervalSec: Int = 10,
+        val cycleSec: Int = 320,
+        val cutoffSec: Int = 320,
+        val slots: Map<String, Int> = emptyMap(),
+        val pushedAtMs: Long = 0L
+    )
+
     private lateinit var windowManager: WindowManager
     private lateinit var overlayLayout: LinearLayout
     private lateinit var topLabel: TextView
@@ -72,6 +83,7 @@ class OverlayService : Service() {
     private var serverOffsetMs = 0L
     private var roomWave: WaveData? = null
     private var counterWave: WaveData? = null
+    private var bearData: BearData? = null
     private var lastBeepKey = ""
     private var lastAbortTs = 0L
     private var serviceStartMs = 0L
@@ -82,10 +94,12 @@ class OverlayService : Service() {
     private var waveRef: DatabaseReference? = null
     private var leadRef: DatabaseReference? = null
     private var coordRef: DatabaseReference? = null
+    private var bearRef: DatabaseReference? = null
     private var offsetListener: ValueEventListener? = null
     private var waveListener: ValueEventListener? = null
     private var leadListener: ValueEventListener? = null
     private var coordListener: ValueEventListener? = null
+    private var bearListener: ValueEventListener? = null
 
     private val tickRunnable = object : Runnable {
         override fun run() {
@@ -239,6 +253,15 @@ class OverlayService : Service() {
             override fun onCancelled(error: DatabaseError) {}
         }
         coordRef!!.addValueEventListener(coordListener!!)
+
+        bearRef = db!!.getReference("rooms/$roomCode/bear")
+        bearListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                bearData = parseBear(snapshot)
+            }
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        bearRef!!.addValueEventListener(bearListener!!)
     }
 
     private fun parseWave(snap: DataSnapshot): WaveData? {
@@ -254,8 +277,84 @@ class OverlayService : Service() {
         )
     }
 
+    private fun parseBear(snap: DataSnapshot): BearData? {
+        if (!snap.exists()) return null
+        val isActive = snap.child("active").getValue(Boolean::class.java) ?: false
+        val slotsMap = mutableMapOf<String, Int>()
+        snap.child("slots").children.forEach { child ->
+            val key = child.key
+            val slotVal = child.getValue(Int::class.java)
+            if (key != null && slotVal != null) slotsMap[key] = slotVal
+        }
+        return BearData(
+            active = isActive,
+            startMs = snap.child("startMs").getValue(Long::class.java) ?: 0L,
+            durationSec = snap.child("durationSec").getValue(Int::class.java) ?: 1800,
+            intervalSec = snap.child("intervalSec").getValue(Int::class.java) ?: 10,
+            cycleSec = snap.child("cycleSec").getValue(Int::class.java) ?: 320,
+            cutoffSec = snap.child("cutoffSec").getValue(Int::class.java) ?: 320,
+            slots = slotsMap,
+            pushedAtMs = snap.child("pushedAtMs").getValue(Long::class.java) ?: 0L
+        )
+    }
+
     private fun updateOverlayTick() {
         val now = System.currentTimeMillis() + serverOffsetMs
+
+        // Bear Mode (no march time required)
+        val bear = bearData
+        if (bear != null && bear.active) {
+            val mySlot = bear.slots[leadId]
+            if (mySlot != null) {
+                val bearEndMs = bear.startMs + (bear.durationSec * 1000L)
+                val firstOpenMs = bear.startMs + (mySlot * bear.intervalSec * 1000L)
+                val cycleMs = bear.cycleSec * 1000L
+                val k = if (now > firstOpenMs + 2500L) {
+                    ceil((now - 2500L - firstOpenMs).toDouble() / cycleMs.toDouble()).toLong()
+                } else {
+                    0L
+                }
+                val openMs = firstOpenMs + (k * cycleMs)
+                val remBearSec = ((bearEndMs - openMs) / 1000.0).roundToInt()
+
+                if (remBearSec < bear.cutoffSec) {
+                    renderPill("#CC0D131F", "#263248", "BEAR MODE", "NO MORE RALLIES", "#64748B")
+                    return
+                }
+
+                val topText = "BEAR #${k + 1} • @ ${formatMMSS(remBearSec)}"
+                val diffOpenSec = (openMs - now) / 1000.0
+                when {
+                    diffOpenSec >= 1.0 -> {
+                        val wholeSec = floor(diffOpenSec).toInt()
+                        val tenths = floor((diffOpenSec - wholeSec) * 10.0).toInt()
+                        val timeStr = "${formatMMSS(wholeSec)}.$tenths"
+                        var color = "#38BDF8"
+                        if (diffOpenSec <= 5.0) {
+                            color = "#EF4444"
+                            val key = "bear_${bear.pushedAtMs}_${k}_$wholeSec"
+                            if (wholeSec in 1..5 && key != lastBeepKey) {
+                                lastBeepKey = key
+                                triggerStimuli(ToneGenerator.TONE_PROP_BEEP, 100, longArrayOf(0, 100))
+                            }
+                        } else if (diffOpenSec <= 10.0) {
+                            color = "#F59E0B"
+                        }
+                        renderPill("#CC0B0F17", color, topText, timeStr, color)
+                    }
+                    else -> {
+                        val key = "bear_${bear.pushedAtMs}_${k}_NOW"
+                        if (key != lastBeepKey) {
+                            lastBeepKey = key
+                            triggerStimuli(ToneGenerator.TONE_PROP_ACK, 220, longArrayOf(0, 250))
+                        }
+                        renderPill("#E6052E16", "#22C55E", topText, "NOW", "#4ADE80")
+                    }
+                }
+                return
+            }
+        }
+
         val wave = counterWave ?: if (active) roomWave else null
 
         if (wave == null || marchSec <= 0) {
@@ -524,6 +623,7 @@ class OverlayService : Service() {
         waveListener?.let { waveRef?.removeEventListener(it) }
         leadListener?.let { leadRef?.removeEventListener(it) }
         coordListener?.let { coordRef?.removeEventListener(it) }
+        bearListener?.let { bearRef?.removeEventListener(it) }
     }
 
     override fun onDestroy() {
