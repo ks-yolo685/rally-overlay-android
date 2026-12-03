@@ -349,7 +349,7 @@
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getDatabase, ref, set, update, remove, onValue, off } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { getDatabase, ref, set, update, remove, onValue, off, onDisconnect } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 /* ============================================================================
    1. FIREBASE INIT & SERVER CLOCK SYNC
@@ -448,7 +448,10 @@ function detachRoomListeners() {
   activeUnsubs = [];
 }
 
-function exitToLogin(reason) {
+function exitToLogin(reason, kicked = false) {
+  if (!kicked && state.isCoordinator && state.roomCode) {
+    set(roomRef("coordinatorOnline"), false);
+  }
   detachRoomListeners();
   state.isCoordinator = false;
   state.roomCode = "";
@@ -505,7 +508,7 @@ function attachRoomListeners() {
   const u1 = onValue(roomRef("coordinatorSession"), snap => {
     const activeSession = snap.val();
     if (state.isCoordinator && activeSession && activeSession !== mySessionId) {
-      exitToLogin("Another coordinator took control of this room.");
+      exitToLogin("Another coordinator took control of this room.", true);
     }
   });
 
@@ -548,6 +551,17 @@ function attachRoomListeners() {
   });
 
   activeUnsubs = [u1, u2, u3, u4];
+
+  if (state.isCoordinator) {
+    const coordRef = roomRef("coordinatorOnline");
+    const uPresence = onValue(ref(db, ".info/connected"), snap => {
+      if (snap.val() === true) {
+        onDisconnect(coordRef).set(false);
+        set(coordRef, true);
+      }
+    });
+    activeUnsubs.push(uPresence);
+  }
 }
 
 /* ============================================================================
