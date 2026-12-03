@@ -259,6 +259,9 @@ const state = {
   adjustSec: 0,
   counterWave: null,
   roomWave: null,
+  bearData: null,
+  coordinatorOnline: false,
+  serviceStartMs: 0,
   audioEnabled: false,
   vibeEnabled: false
 };
@@ -361,7 +364,8 @@ function drawHUD(bg, border, topText, mainText, mainColor) {
     ctx.fillText(topText.toUpperCase(), w / 2, 42);
 
     ctx.fillStyle = mainColor;
-    ctx.font = "800 72px ui-monospace, SFMono-Regular, Menlo, monospace";
+    const fontSize = mainText.length > 11 ? 44 : mainText.length > 8 ? 54 : 72;
+    ctx.font = `800 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
     ctx.fillText(mainText, w / 2, 114);
   } else {
     ctx.fillStyle = mainColor;
@@ -370,19 +374,84 @@ function drawHUD(bg, border, topText, mainText, mainColor) {
   }
 }
 
+function drawIdle() {
+  if (!state.coordinatorOnline) {
+    drawHUD("#1c140a", "#92400e", `ROOM ${state.roomCode}`, "COORD OFFLINE", "#fbbf24");
+  } else {
+    drawIdle();
+  }
+}
+
 function tickOverlay() {
   if (!state.roomCode) return;
   const now = nowMs();
+
+  // Bear Mode (no march time required)
+  const bear = state.bearData;
+  if (bear && bear.active && bear.slots && bear.slots[leadId] !== undefined) {
+    const mySlot = bear.slots[leadId];
+    const durationSec = bear.durationSec || 1800;
+    const intervalSec = bear.intervalSec || 10;
+    const cycleSec = bear.cycleSec || 320;
+    const cutoffSec = bear.cutoffSec ?? 320;
+
+    const bearEndMs = bear.startMs + durationSec * 1000;
+    const firstOpenMs = bear.startMs + mySlot * intervalSec * 1000;
+    const cycleMs = cycleSec * 1000;
+    const k = now > firstOpenMs + 2500 ? Math.ceil((now - 2500 - firstOpenMs) / cycleMs) : 0;
+    const openMs = firstOpenMs + k * cycleMs;
+    const remBearSec = Math.round((bearEndMs - openMs) / 1000);
+
+    if (remBearSec < cutoffSec) {
+      drawHUD("#0d131f", "#263248", "BEAR MODE", "NO MORE RALLIES", "#64748b");
+      return;
+    }
+
+    const topText = `BEAR #${k + 1} • @ ${formatMMSS(remBearSec)}`;
+    const diffOpenSec = (openMs - now) / 1000;
+    if (diffOpenSec >= 1) {
+      const wholeSec = Math.floor(diffOpenSec);
+      const tenths = Math.floor((diffOpenSec - wholeSec) * 10);
+      const timeStr = `${formatMMSS(wholeSec)}.${tenths}`;
+      let color = "#38bdf8";
+      let border = "#38bdf8";
+      if (diffOpenSec <= 5) {
+        color = "#ef4444";
+        border = "#ef4444";
+        const beepKey = `bear_${bear.pushedAtMs}_${k}_${wholeSec}`;
+        if (wholeSec >= 1 && wholeSec <= 5 && beepKey !== lastBeepKey) {
+          lastBeepKey = beepKey;
+          triggerStimuli(880, 100, [100]);
+        }
+      } else if (diffOpenSec <= 10) {
+        color = "#f59e0b";
+        border = "#f59e0b";
+      }
+      drawHUD("#0b0f17", border, topText, timeStr, color);
+    } else {
+      const nowKey = `bear_${bear.pushedAtMs}_${k}_NOW`;
+      if (nowKey !== lastBeepKey) {
+        lastBeepKey = nowKey;
+        triggerStimuli(1320, 220, [250]);
+      }
+      drawHUD("#052e16", "#22c55e", topText, "NOW", "#4ade80");
+    }
+    return;
+  }
 
   // Priority: Paired counter wave > Global room wave (only if active & marchSec > 0)
   const wave = state.counterWave || (state.active ? state.roomWave : null);
 
   if (!wave || state.marchSec <= 0) {
-    drawHUD("#0d131f", "#263248", "", "STANDBY", "#64748b");
+    drawIdle();
     return;
   }
 
   if (wave.status === "ABORTED") {
+    if (!wave.pushedAtMs || wave.pushedAtMs < state.serviceStartMs || (now - wave.pushedAtMs) > 15000) {
+      drawIdle();
+      return;
+    }
     const flash = Math.floor(now / 350) % 2 === 0;
     drawHUD(flash ? "#450a0a" : "#1c0a0a", "#ef4444", wave.targetName || "WAVE", "ABORT / HOLD", "#fca5a5");
     if (wave.pushedAtMs && wave.pushedAtMs !== lastAbortTs) {
@@ -483,6 +552,7 @@ document.getElementById("btn-join").addEventListener("click", async () => {
   state.ign = ign;
   state.marchSec = marchSec;
   state.active = marchSec > 0;
+  state.serviceStartMs = nowMs();
 
   const leadRef = ref(db, `rooms/${code}/leads/${leadId}`);
   await update(leadRef, {
@@ -515,7 +585,13 @@ document.getElementById("btn-join").addEventListener("click", async () => {
       }
     }
   });
-  unsubs = [u1, u2];
+  const u3 = onValue(ref(db, `rooms/${code}/coordinatorOnline`), snap => {
+    state.coordinatorOnline = snap.val() === true;
+  });
+  const u4 = onValue(ref(db, `rooms/${code}/bear`), snap => {
+    state.bearData = snap.val() || null;
+  });
+  unsubs = [u1, u2, u3, u4];
 
   // Prepare canvas -> video stream for PiP
   if (!streamReady && canvas.captureStream) {
@@ -573,6 +649,8 @@ document.getElementById("btn-leave").addEventListener("click", async () => {
   state.roomCode = "";
   state.roomWave = null;
   state.counterWave = null;
+  state.bearData = null;
+  state.coordinatorOnline = false;
   document.getElementById("live-card").classList.add("hidden");
   document.getElementById("join-card").classList.remove("hidden");
 });
