@@ -74,14 +74,18 @@ class OverlayService : Service() {
     private var counterWave: WaveData? = null
     private var lastBeepKey = ""
     private var lastAbortTs = 0L
+    private var serviceStartMs = 0L
+    private var coordinatorOnline = false
 
     private var db: FirebaseDatabase? = null
     private var offsetRef: DatabaseReference? = null
     private var waveRef: DatabaseReference? = null
     private var leadRef: DatabaseReference? = null
+    private var coordRef: DatabaseReference? = null
     private var offsetListener: ValueEventListener? = null
     private var waveListener: ValueEventListener? = null
     private var leadListener: ValueEventListener? = null
+    private var coordListener: ValueEventListener? = null
 
     private val tickRunnable = object : Runnable {
         override fun run() {
@@ -150,10 +154,10 @@ class OverlayService : Service() {
                 return START_STICKY
             }
             else -> {
-    roomCode = intent?.getStringExtra("roomCode") ?: roomCode
-    isPreviewMode = false
-    ign = intent?.getStringExtra("ign") ?: ign
-    val marchRaw = intent?.getStringExtra("marchRaw") ?: ""
+                roomCode = intent?.getStringExtra("roomCode") ?: roomCode
+                isPreviewMode = false
+                ign = intent?.getStringExtra("ign") ?: ign
+                val marchRaw = intent?.getStringExtra("marchRaw") ?: ""
                 marchSec = parseTimeInput(marchRaw)
                 active = marchSec > 0
                 audioEnabled = intent?.getBooleanExtra("audio", false) ?: false
@@ -185,6 +189,7 @@ class OverlayService : Service() {
     private fun connectFirebase() {
         detachFirebase()
         if (roomCode.isEmpty()) return
+        serviceStartMs = System.currentTimeMillis() + serverOffsetMs
 
         db = FirebaseDatabase.getInstance(DB_URL)
         offsetRef = db!!.getReference(".info/serverTimeOffset")
@@ -225,6 +230,15 @@ class OverlayService : Service() {
             override fun onCancelled(error: DatabaseError) {}
         }
         leadRef!!.addValueEventListener(leadListener!!)
+
+        coordRef = db!!.getReference("rooms/$roomCode/coordinatorOnline")
+        coordListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                coordinatorOnline = snapshot.getValue(Boolean::class.java) ?: false
+            }
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        coordRef!!.addValueEventListener(coordListener!!)
     }
 
     private fun parseWave(snap: DataSnapshot): WaveData? {
@@ -245,11 +259,15 @@ class OverlayService : Service() {
         val wave = counterWave ?: if (active) roomWave else null
 
         if (wave == null || marchSec <= 0) {
-            renderPill("#CC0D131F", "#263248", "", "STANDBY", "#64748B")
+            renderIdle()
             return
         }
 
         if (wave.status == "ABORTED") {
+            if (wave.pushedAtMs <= 0L || wave.pushedAtMs < serviceStartMs || (now - wave.pushedAtMs) > 15_000L) {
+                renderIdle()
+                return
+            }
             val flash = ((now / 350L) % 2L) == 0L
             renderPill(
                 if (flash) "#E6450A0A" else "#CC1C0A0A",
@@ -305,9 +323,7 @@ class OverlayService : Service() {
                 val left = ceil((impactMs - now) / 1000.0).toInt()
                 renderPill("#CC0B0F17", "#F59E0B", "$label • DEPLOY", formatMMSS(left), "#FBBF24")
             }
-            else -> {
-                renderPill("#CC0D131F", "#263248", "", "STANDBY", "#64748B")
-            }
+            else -> renderIdle()
         }
     }
 
@@ -322,6 +338,14 @@ class OverlayService : Service() {
         }
         mainLabel.text = main
         mainLabel.setTextColor(Color.parseColor(mainHex))
+    }
+
+    private fun renderIdle() {
+        if (!coordinatorOnline) {
+            renderPill("#CC1C140A", "#92400E", "ROOM $roomCode", "COORD OFFLINE", "#FBBF24")
+        } else {
+            renderPill("#CC0D131F", "#263248", "", "STANDBY", "#64748B")
+        }
     }
 
     private fun triggerStimuli(toneType: Int, durationMs: Int, pattern: LongArray) {
@@ -499,6 +523,7 @@ class OverlayService : Service() {
         offsetListener?.let { offsetRef?.removeEventListener(it) }
         waveListener?.let { waveRef?.removeEventListener(it) }
         leadListener?.let { leadRef?.removeEventListener(it) }
+        coordListener?.let { coordRef?.removeEventListener(it) }
     }
 
     override fun onDestroy() {
