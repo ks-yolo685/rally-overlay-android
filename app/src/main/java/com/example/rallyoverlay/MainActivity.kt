@@ -31,6 +31,7 @@ import com.google.android.material.textfield.TextInputLayout
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
+    private var previewShown = false
 
     private fun dp(value: Int): Int =
         TypedValue.applyDimension(
@@ -180,13 +181,16 @@ class MainActivity : AppCompatActivity() {
             trackActiveTintList = ColorStateList.valueOf(colPrimary)
             trackInactiveTintList = ColorStateList.valueOf(colOutline)
             addOnChangeListener { _, v, _ ->
-                sizeLabel.text = "Overlay Size: ${(v * 100).roundToInt()}%  (or pinch overlay to resize)"
-                prefs.edit().putFloat("overlayScale", v).apply()
-                startService(Intent(this@MainActivity, OverlayService::class.java).apply {
-                    action = OverlayService.ACTION_UPDATE_SCALE
-                    putExtra("scale", v)
-                })
-            }
+    sizeLabel.text = "Overlay Size: ${(v * 100).roundToInt()}%  (or pinch overlay to resize)"
+    prefs.edit().putFloat("overlayScale", v).apply()
+    if (Settings.canDrawOverlays(this@MainActivity)) {
+        previewShown = true
+        startService(Intent(this@MainActivity, OverlayService::class.java).apply {
+            action = OverlayService.ACTION_UPDATE_SCALE
+            putExtra("scale", v)
+        })
+    }
+}
         }
         prefBody.addView(sizeLabel)
         prefBody.addView(sizeSlider)
@@ -301,6 +305,7 @@ class MainActivity : AppCompatActivity() {
                 putExtra("vibe", vibeSwitch.isChecked)
                 putExtra("scale", sizeSlider.value)
             }
+            previewShown = false
             ContextCompat.startForegroundService(this, intent)
             Toast.makeText(this, "Overlay started for $code", Toast.LENGTH_SHORT).show()
             moveTaskToBack(true)
@@ -311,4 +316,15 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Overlay stopped", Toast.LENGTH_SHORT).show()
         }
     }
+    override fun onStop() {
+    super.onStop()
+    if (previewShown) {
+        previewShown = false
+        try {
+            startService(Intent(this, OverlayService::class.java).apply {
+                action = OverlayService.ACTION_END_PREVIEW
+            })
+        } catch (_: Exception) {}
+    }
+}
 }
