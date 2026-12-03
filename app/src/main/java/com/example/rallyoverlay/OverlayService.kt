@@ -150,9 +150,10 @@ ACTION_END_PREVIEW -> {
                 return START_STICKY
             }
             else -> {
-                roomCode = intent?.getStringExtra("roomCode") ?: roomCode
-                ign = intent?.getStringExtra("ign") ?: ign
-                val marchRaw = intent?.getStringExtra("marchRaw") ?: ""
+    roomCode = intent?.getStringExtra("roomCode") ?: roomCode
+    isPreviewMode = false
+    ign = intent?.getStringExtra("ign") ?: ign
+    val marchRaw = intent?.getStringExtra("marchRaw") ?: ""
                 marchSec = parseTimeInput(marchRaw)
                 active = marchSec > 0
                 audioEnabled = intent?.getBooleanExtra("audio", false) ?: false
