@@ -12,7 +12,7 @@
         android:allowBackup="true"
         android:label="Kingshot Rally"
         android:supportsRtl="true"
-        android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
+        android:theme="@style/Theme.Material3.Dark.NoActionBar">
 
         <activity
             android:name=".MainActivity"
