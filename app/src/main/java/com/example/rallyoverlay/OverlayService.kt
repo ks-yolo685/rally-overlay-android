@@ -100,6 +100,8 @@ class OverlayService : Service() {
     private var leadListener: ValueEventListener? = null
     private var coordListener: ValueEventListener? = null
     private var bearListener: ValueEventListener? = null
+    private var connectedRef: DatabaseReference? = null
+    private var connectedListener: ValueEventListener? = null
 
     private val tickRunnable = object : Runnable {
         override fun run() {
@@ -216,10 +218,20 @@ class OverlayService : Service() {
         offsetRef!!.addValueEventListener(offsetListener!!)
 
         leadRef = db!!.getReference("rooms/$roomCode/leads/$leadId")
-        leadRef!!.updateChildren(
-            mapOf("ign" to ign, "marchSec" to marchSec, "source" to "app", "active" to active)
-        )
 
+        connectedRef = db!!.getReference(".info/connected")
+        connectedListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                if (snapshot.getValue(Boolean::class.java) == true) {
+                    leadRef?.onDisconnect()?.removeValue()
+                    leadRef?.updateChildren(
+                        mapOf("ign" to ign, "marchSec" to marchSec, "source" to "app", "active" to active)
+                    )
+                }
+            }
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        connectedRef!!.addValueEventListener(connectedListener!!)
         waveRef = db!!.getReference("rooms/$roomCode/wave")
         waveListener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
@@ -619,6 +631,7 @@ class OverlayService : Service() {
     }
 
     private fun detachFirebase() {
+        connectedListener?.let { connectedRef?.removeEventListener(it) }
         offsetListener?.let { offsetRef?.removeEventListener(it) }
         waveListener?.let { waveRef?.removeEventListener(it) }
         leadListener?.let { leadRef?.removeEventListener(it) }
