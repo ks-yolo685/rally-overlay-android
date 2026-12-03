@@ -215,8 +215,8 @@
 <div id="toast"></div>
 
 <script type="module">
+import { getDatabase, ref, update, remove, onValue, onDisconnect } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getDatabase, ref, update, remove, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 /* ============================================================================
    1. FIREBASE INIT & CLOCK SYNC
@@ -378,7 +378,7 @@ function drawIdle() {
   if (!state.coordinatorOnline) {
     drawHUD("#1c140a", "#92400e", `ROOM ${state.roomCode}`, "COORD OFFLINE", "#fbbf24");
   } else {
-    drawIdle();
+    drawHUD("#0d131f", "#263248", "", "STANDBY", "#64748b");
   }
 }
 
@@ -591,7 +591,18 @@ document.getElementById("btn-join").addEventListener("click", async () => {
   const u4 = onValue(ref(db, `rooms/${code}/bear`), snap => {
     state.bearData = snap.val() || null;
   });
-  unsubs = [u1, u2, u3, u4];
+  const u5 = onValue(ref(db, ".info/connected"), snap => {
+    if (snap.val() === true) {
+      onDisconnect(leadRef).remove();
+      update(leadRef, {
+        ign: state.ign,
+        marchSec: state.marchSec,
+        source: "app",
+        active: state.active
+      });
+    }
+  });
+  unsubs = [u1, u2, u3, u4, u5];
 
   // Prepare canvas -> video stream for PiP
   if (!streamReady && canvas.captureStream) {
