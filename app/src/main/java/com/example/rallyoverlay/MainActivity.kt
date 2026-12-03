@@ -114,7 +114,7 @@ class MainActivity : AppCompatActivity() {
             val r = dp(16).toFloat()
             val til = TextInputLayout(this).apply {
                 hint = label
-                boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINED
+                boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
                 setBoxCornerRadii(r, r, r, r)
                 boxStrokeColor = colPrimary
                 defaultHintTextColor = ColorStateList.valueOf(colMuted)
