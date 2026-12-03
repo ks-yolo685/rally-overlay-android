@@ -20,6 +20,7 @@ import java.util.UUID
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 class OverlayService : Service() {
 
@@ -27,6 +28,7 @@ class OverlayService : Service() {
         const val ACTION_START = "ACTION_START"
         const val ACTION_SET_MARCH = "ACTION_SET_MARCH"
         const val ACTION_TOGGLE_LOCK = "ACTION_TOGGLE_LOCK"
+        const val ACTION_UPDATE_SCALE = "ACTION_UPDATE_SCALE"
         const val ACTION_STOP = "ACTION_STOP"
         const val KEY_MARCH_REPLY = "KEY_MARCH_REPLY"
         const val CHANNEL_ID = "ks_rally_overlay_channel"
@@ -49,6 +51,7 @@ class OverlayService : Service() {
     private lateinit var mainLabel: TextView
     private lateinit var layoutParams: WindowManager.LayoutParams
     private lateinit var overlayBg: GradientDrawable
+    private lateinit var scaleDetector: ScaleGestureDetector
 
     private val handler = Handler(Looper.getMainLooper())
     private var toneGen: ToneGenerator? = null
@@ -62,6 +65,7 @@ class OverlayService : Service() {
     private var audioEnabled = false
     private var vibeEnabled = false
     private var isLocked = false
+    private var overlayScale = 1.0f
 
     private var serverOffsetMs = 0L
     private var roomWave: WaveData? = null
@@ -92,6 +96,7 @@ class OverlayService : Service() {
         leadId = prefs.getString("leadId", null) ?: ("and_" + UUID.randomUUID().toString().take(8)).also {
             prefs.edit().putString("leadId", it).apply()
         }
+        overlayScale = prefs.getFloat("overlayScale", 1.0f).coerceIn(0.7f, 1.8f)
         createNotificationChannel()
         createOverlayView()
         try {
@@ -109,6 +114,15 @@ class OverlayService : Service() {
                 isLocked = !isLocked
                 applyLockState()
                 updateNotification()
+                return START_STICKY
+            }
+            ACTION_UPDATE_SCALE -> {
+                if (roomCode.isEmpty()) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                overlayScale = intent.getFloatExtra("scale", overlayScale).coerceIn(0.7f, 1.8f)
+                applyOverlayScale()
                 return START_STICKY
             }
             ACTION_SET_MARCH -> {
@@ -134,6 +148,8 @@ class OverlayService : Service() {
                 active = marchSec > 0
                 audioEnabled = intent?.getBooleanExtra("audio", false) ?: false
                 vibeEnabled = intent?.getBooleanExtra("vibe", false) ?: false
+                overlayScale = intent?.getFloatExtra("scale", overlayScale)?.coerceIn(0.7f, 1.8f) ?: overlayScale
+                applyOverlayScale()
 
                 startForeground(NOTIF_ID, buildNotification())
                 connectFirebase()
@@ -142,6 +158,18 @@ class OverlayService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    private fun applyOverlayScale() {
+        topLabel.textSize = 11f * overlayScale
+        mainLabel.textSize = 22f * overlayScale
+        val padH = (28 * overlayScale).roundToInt()
+        val padV = (14 * overlayScale).roundToInt()
+        overlayLayout.setPadding(padH, padV, padH, padV)
+        overlayBg.cornerRadius = 28f * overlayScale
+        try {
+            windowManager.updateViewLayout(overlayLayout, layoutParams)
+        } catch (_: Exception) {}
     }
 
     private fun connectFirebase() {
@@ -303,7 +331,7 @@ class OverlayService : Service() {
         overlayBg = GradientDrawable().apply {
             setColor(Color.parseColor("#CC0D131F"))
             setStroke(4, Color.parseColor("#263248"))
-            cornerRadius = 24f
+            cornerRadius = 28f
         }
 
         overlayLayout = LinearLayout(this).apply {
@@ -342,11 +370,23 @@ class OverlayService : Service() {
             y = 180
         }
 
+        scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                overlayScale = (overlayScale * detector.scaleFactor).coerceIn(0.7f, 1.8f)
+                applyOverlayScale()
+                getSharedPreferences("ks_rally_prefs", Context.MODE_PRIVATE)
+                    .edit().putFloat("overlayScale", overlayScale).apply()
+                return true
+            }
+        })
+
         var initX = 0; var initY = 0
         var touchX = 0f; var touchY = 0f
         overlayLayout.setOnTouchListener { _, event ->
             if (isLocked) return@setOnTouchListener false
-            when (event.action) {
+            scaleDetector.onTouchEvent(event)
+            if (scaleDetector.isInProgress || event.pointerCount > 1) return@setOnTouchListener true
+            when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     initX = layoutParams.x; initY = layoutParams.y
                     touchX = event.rawX; touchY = event.rawY
@@ -363,6 +403,7 @@ class OverlayService : Service() {
         }
 
         windowManager.addView(overlayLayout, layoutParams)
+        applyOverlayScale()
     }
 
     private fun applyLockState() {
