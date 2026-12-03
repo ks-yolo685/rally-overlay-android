@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kingshot Bear Mode (Stress Test)</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a26;
+      --panel-2: #1a2333;
+      --border: #263248;
+      --text: #e6edf7;
+      --muted: #8a9bb5;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.4;
+      min-height: 100vh;
+    }
+    button, input { font-family: inherit; font-size: inherit; color: var(--text); }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      border-radius: 6px;
+      padding: 6px 12px;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    }
+    button:hover { border-color: var(--accent); background: #222e42; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    input {
+      background: #0d131f;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      outline: none;
+    }
+    input:focus { border-color: var(--accent); }
+
+    .hidden { display: none !important; }
+    .mono { font-family: var(--font-mono); }
+
+    /* Login */
+    #login-screen { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 16px; }
+    .login-card { width: 100%; max-width: 380px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
+    .login-title { font-size: 19px; font-weight: 700; color: var(--amber); margin-bottom: 18px; text-align: center; }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    .field input { width: 100%; }
+    .code-input { font-family: var(--font-mono); font-size: 18px; letter-spacing: 3px; text-transform: uppercase; text-align: center; }
+
+    .btn-primary { background: var(--accent); color: #06101c; border-color: var(--accent); font-weight: 700; }
+    .btn-primary:hover { background: #7dd3fc; border-color: #7dd3fc; }
+    .btn-amber { background: #78350f; border-color: var(--amber); color: #fef3c7; font-weight: 700; }
+    .btn-amber:hover { background: #92400e; }
+    .btn-red { background: #7f1d1d; border-color: var(--red); color: #fee2e2; font-weight: 700; }
+    .btn-red:hover { background: #991b1b; }
+
+    /* Header */
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .header-left, .header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .utc-clock { font-family: var(--font-mono); font-size: 20px; font-weight: 700; color: var(--amber); letter-spacing: 1px; }
+    .badge { font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); }
+    .badge-green { border-color: #166534; color: #4ade80; background: #052e16; }
+    .badge-amber { border-color: #92400e; color: #fbbf24; background: #451a03; }
+
+    .container { max-width: 1040px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .card-title {
+      font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;
+      color: var(--amber); margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .control-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+    .num-input { width: 72px; text-align: center; font-family: var(--font-mono); padding: 5px 6px; }
+
+    .status-banner {
+      padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); background: #0d131f;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px;
+    }
+    .status-banner.live { border-color: var(--amber); background: #2a1804; }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 8px 6px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+    th { font-size: 11px; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+    .cd-cell { font-family: var(--font-mono); font-weight: 700; font-size: 14px; }
+    .cd-cyan { color: var(--accent); }
+    .cd-amber { color: var(--amber); }
+    .cd-red { color: var(--red); }
+    .cd-green { color: var(--green); }
+
+    #toast {
+      position: fixed; bottom: 18px; right: 18px; background: var(--panel-2); border: 1px solid var(--amber);
+      color: var(--text); padding: 10px 14px; border-radius: 8px; font-size: 13px; z-index: 200;
+      opacity: 0; pointer-events: none; transition: opacity 0.2s;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+
+<!-- LOGIN SCREEN (only shown if opened directly without session) -->
+<section id="login-screen">
+  <div class="login-card">
+    <div class="login-title">Bear Mode (Stress Test)</div>
+    <div class="field">
+      <label>Room Code (4–6 characters)</label>
+      <input id="login-code" class="code-input" maxlength="6" placeholder="K1486X" autocomplete="off" />
+    </div>
+    <div class="field">
+      <label>Coordinator PIN (leave blank for View Only)</label>
+      <input id="login-pin" type="password" placeholder="••••" autocomplete="off" />
+    </div>
+    <button id="btn-enter" class="btn-amber" style="width:100%; padding:10px;">Enter Bear Mode</button>
+    <button id="btn-login-back" style="width:100%; margin-top:8px;">← Back to Main Dashboard</button>
+  </div>
+</section>
+
+<!-- BEAR DASHBOARD -->
+<div id="bear-screen" class="hidden">
+  <header>
+    <div class="header-left">
+      <span class="utc-clock" id="utc-clock">00:00:00</span>
+      <span class="badge badge-amber" id="sync-badge">SYNCING...</span>
+      <span class="badge mono" id="room-badge">ROOM: ------</span>
+      <button id="btn-copy-code" style="padding:3px 8px; font-size:12px;">Copy Code</button>
+    </div>
+    <div class="header-right">
+      <span class="badge" id="role-badge">COORDINATOR</span>
+      <button id="btn-back-main" class="btn-primary">← Main Dashboard</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- BEAR CONTROL -->
+    <div class="card">
+      <div class="card-title">
+        <span>Bear Trap Control (10s Stagger Stress Test)</span>
+        <span style="font-size:11px; color:var(--muted); text-transform:none; font-weight:400;">No march time needed • 30:00 → 5:20 cutoff</span>
+      </div>
+
+      <div class="control-row">
+        <span style="font-size:12px; color:var(--muted);">BT Start (UTC):</span>
+        <input id="bear-start-utc" class="mono" style="width:115px; text-align:center;" placeholder="HH:MM:SS" />
+        <button class="quick-btn" data-sec="15">+15s</button>
+        <button class="quick-btn" data-sec="30">+30s</button>
+        <button class="quick-btn" data-sec="60">+1m</button>
+        <button class="quick-btn" data-sec="120">+2m</button>
+      </div>
+
+      <div class="control-row">
+        <span style="font-size:12px; color:var(--muted);">Stagger (s):</span>
+        <input id="bear-interval" type="number" class="num-input" value="10" min="1" />
+        <span style="font-size:12px; color:var(--muted);">Cycle (s):</span>
+        <input id="bear-cycle" type="number" class="num-input" value="320" min="60" title="5m rally + 20s march = 320s" />
+        <span style="font-size:12px; color:var(--muted);">Cutoff (s):</span>
+        <input id="bear-cutoff" type="number" class="num-input" value="320" min="0" title="Stop assigning rallies below 5:20 (320s) remaining" />
+      </div>
+
+      <div class="control-row" style="margin-bottom:0;">
+        <button id="btn-bear-start" class="btn-amber">START BEAR MODE</button>
+        <button id="btn-bear-stop" class="btn-red">STOP BEAR MODE</button>
+        <span id="joiner-count" style="font-size:12px; color:var(--muted); margin-left:auto;">Connected Joiners: 0</span>
+      </div>
+
+      <div class="status-banner" id="bear-banner">
+        <span id="bear-status-text">Bear Mode inactive. Set BT Start (UTC) and click START BEAR MODE.</span>
+        <span class="mono" id="bear-clock-text" style="font-weight:700; color:var(--amber);">—</span>
+      </div>
+    </div>
+
+    <!-- CONNECTED JOINERS & SLOTS -->
+    <div class="card">
+      <div class="card-title">
+        <span>Bear Joiners Schedule (Auto 10s Stagger)</span>
+        <button id="btn-add-vc" style="font-size:12px; padding:4px 8px;">+ Add Test Joiner</button>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:52px;">Slot</th>
+              <th style="width:66px;">Src</th>
+              <th>IGN</th>
+              <th>Rally #</th>
+              <th>Open @ BT Clock</th>
+              <th>Open (UTC)</th>
+              <th>Countdown</th>
+              <th style="width:30px;"></th>
+            </tr>
+          </thead>
+          <tbody id="bear-roster-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div id="toast"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, set, remove, onValue, onDisconnect } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAGpkqfVuRg159-YHDHbndI7ff_VA4dk6A",
+  authDomain: "kingshot-rally-sync.firebaseapp.com",
+  databaseURL: "https://kingshot-rally-sync-default-rtdb.firebaseio.com",
+  projectId: "kingshot-rally-sync",
+  storageBucket: "kingshot-rally-sync.firebasestorage.app",
+  messagingSenderId: "1002738203722",
+  appId: "1:1002738203722:web:995d5a5c0ac2dd4ea17ab3",
+  measurementId: "G-0FS0ZH34W3"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+let serverOffsetMs = 0;
+const nowMs = () => Date.now() + serverOffsetMs;
+
+onValue(ref(db, ".info/serverTimeOffset"), snap => {
+  serverOffsetMs = snap.val() || 0;
+  const badge = document.getElementById("sync-badge");
+  badge.textContent = `SYNCED (${serverOffsetMs >= 0 ? "+" : ""}${serverOffsetMs}ms)`;
+  badge.className = "badge badge-green";
+});
+
+const state = {
+  roomCode: "",
+  isCoordinator: false,
+  bear: null,
+  leads: []
+};
+
+let activeUnsubs = [];
+
+function formatMMSS(totalSec) {
+  const s = Math.max(0, Math.round(totalSec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function formatUTC(ms) { return new Date(ms).toISOString().substring(11, 19); }
+
+function parseUTCToNextMs(hmsStr) {
+  const m = String(hmsStr || "").trim().match(/^(\d{1,2}):(\d{2}):(\d{2})$/);
+  if (!m) return null;
+  const now = new Date(nowMs());
+  const target = new Date(Date.UTC(
+    now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(),
+    parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)
+  ));
+  if (target.getTime() < now.getTime() - 60000) target.setUTCDate(target.getUTCDate() + 1);
+  return target.getTime();
+}
+
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+function roomRef(subPath = "") {
+  return ref(db, subPath ? `rooms/${state.roomCode}/${subPath}` : `rooms/${state.roomCode}`);
+}
+
+function detachListeners() {
+  activeUnsubs.forEach(fn => fn());
+  activeUnsubs = [];
+}
+
+async function enterBearRoom(code, pin) {
+  let isCoord = false;
+  if (pin.length > 0) {
+    try {
+      await set(ref(db, `authCheck/${pin}`), nowMs());
+      isCoord = true;
+    } catch {
+      return toast("Invalid Coordinator PIN.");
+    }
+  }
+
+  sessionStorage.setItem("ks_auth", JSON.stringify({ code, pin }));
+  state.roomCode = code;
+  state.isCoordinator = isCoord;
+
+  document.getElementById("room-badge").textContent = `ROOM: ${code}`;
+  const roleBadge = document.getElementById("role-badge");
+  roleBadge.textContent = isCoord ? "COORDINATOR" : "VIEW ONLY";
+  roleBadge.className = "badge " + (isCoord ? "badge-green" : "badge-amber");
+
+  ["btn-bear-start", "btn-bear-stop", "btn-add-vc"].forEach(id => {
+    document.getElementById(id).disabled = !isCoord;
+  });
+
+  document.getElementById("login-screen").classList.add("hidden");
+  document.getElementById("bear-screen").classList.remove("hidden");
+  attachListeners();
+}
+
+function attachListeners() {
+  detachListeners();
+
+  const u1 = onValue(roomRef("leads"), snap => {
+    const obj = snap.val() || {};
+    state.leads = Object.entries(obj).map(([id, v]) => ({
+      id,
+      source: v.source || "app",
+      ign: v.ign || "Lead"
+    }));
+    document.getElementById("joiner-count").textContent = `Connected Joiners: ${state.leads.length}`;
+    renderRoster();
+  });
+
+  const u2 = onValue(roomRef("bear"), snap => {
+    state.bear = snap.val() || null;
+    renderBanner();
+    renderRoster();
+  });
+
+  activeUnsubs = [u1, u2];
+
+  if (state.isCoordinator) {
+    const coordRef = roomRef("coordinatorOnline");
+    const uPresence = onValue(ref(db, ".info/connected"), snap => {
+      if (snap.val() === true) {
+        onDisconnect(coordRef).set(false);
+        set(coordRef, true);
+      }
+    });
+    activeUnsubs.push(uPresence);
+  }
+}
+
+function getBearSlotInfo(leadId, now) {
+  const b = state.bear;
+  if (!b || !b.active || !b.slots || b.slots[leadId] === undefined) return null;
+  const slot = b.slots[leadId];
+  const durationMs = (b.durationSec || 1800) * 1000;
+  const intervalMs = (b.intervalSec || 10) * 1000;
+  const cycleMs = (b.cycleSec || 320) * 1000;
+  const cutoffSec = b.cutoffSec ?? 320;
+  const bearEndMs = b.startMs + durationMs;
+  const firstOpenMs = b.startMs + slot * intervalMs;
+
+  let k = 0;
+  if (now > firstOpenMs + 2500) {
+    k = Math.ceil((now - 2500 - firstOpenMs) / cycleMs);
+  }
+  const openMs = firstOpenMs + k * cycleMs;
+  const remBearSec = Math.round((bearEndMs - openMs) / 1000);
+  if (remBearSec < cutoffSec) {
+    return { done: true, slot, rallyNum: k + 1 };
+  }
+  return { done: false, slot, rallyNum: k + 1, openMs, remBearSec };
+}
+
+function renderBanner() {
+  const banner = document.getElementById("bear-banner");
+  const statusEl = document.getElementById("bear-status-text");
+  banner.classList.remove("live");
+  if (!state.bear || !state.bear.active) {
+    statusEl.textContent = "Bear Mode inactive. Set BT Start (UTC) and click START BEAR MODE.";
+    document.getElementById("bear-clock-text").textContent = "—";
+    return;
+  }
+  banner.classList.add("live");
+  const count = state.bear.slots ? Object.keys(state.bear.slots).length : 0;
+  statusEl.textContent = `BEAR LIVE — Start ${formatUTC(state.bear.startMs)} UTC | ${count} joiners @ ${state.bear.intervalSec || 10}s stagger`;
+}
+
+function renderRoster() {
+  const tbody = document.getElementById("bear-roster-body");
+  tbody.innerHTML = "";
+  const dis = state.isCoordinator ? "" : "disabled";
+
+  state.leads.forEach((lead, idx) => {
+    const tr = document.createElement("tr");
+    tr.dataset.id = lead.id;
+    const assignedSlot = (state.bear && state.bear.active && state.bear.slots && state.bear.slots[lead.id] !== undefined)
+      ? state.bear.slots[lead.id]
+      : idx;
+    const srcBadge = lead.source === "app" ? "🟢 App" : "🎙️ VC";
+
+    tr.innerHTML = `
+      <td class="mono" style="font-weight:700; color:var(--amber);">#${assignedSlot + 1}</td>
+      <td style="font-size:12px;">${srcBadge}</td>
+      <td style="font-weight:600;">${lead.ign}</td>
+      <td class="mono rally-num-cell">—</td>
+      <td class="mono bt-clock-cell" style="color:var(--amber); font-weight:700;">—</td>
+      <td class="mono open-utc-cell">—</td>
+      <td class="cd-cell cd-val-cell">—</td>
+      <td><button class="btn-del-lead" style="padding:2px 6px; font-size:12px;" ${dis}>&times;</button></td>
+    `;
+    tr.querySelector(".btn-del-lead").addEventListener("click", () => {
+      remove(roomRef(`leads/${lead.id}`));
+    });
+    tbody.appendChild(tr);
+  });
+}
+
+setInterval(() => {
+  const now = nowMs();
+  document.getElementById("utc-clock").textContent = formatUTC(now);
+
+  if (state.bear && state.bear.active) {
+    const durationMs = (state.bear.durationSec || 1800) * 1000;
+    const bearEndMs = state.bear.startMs + durationMs;
+    const clockEl = document.getElementById("bear-clock-text");
+    if (now < state.bear.startMs) {
+      clockEl.textContent = `STARTS IN ${formatMMSS(Math.ceil((state.bear.startMs - now) / 1000))}`;
+    } else if (now < bearEndMs) {
+      clockEl.textContent = `BT CLOCK: ${formatMMSS(Math.ceil((bearEndMs - now) / 1000))}`;
+    } else {
+      clockEl.textContent = "BT ENDED";
+    }
+  }
+
+  document.querySelectorAll("#bear-roster-body tr").forEach(tr => {
+    const info = getBearSlotInfo(tr.dataset.id, now);
+    const numCell = tr.querySelector(".rally-num-cell");
+    const btCell = tr.querySelector(".bt-clock-cell");
+    const utcCell = tr.querySelector(".open-utc-cell");
+    const cdCell = tr.querySelector(".cd-val-cell");
+
+    if (!info) {
+      numCell.textContent = "—";
+      btCell.textContent = "—";
+      utcCell.textContent = "—";
+      cdCell.textContent = "STANDBY";
+      cdCell.className = "cd-cell cd-val-cell";
+      return;
+    }
+    if (info.done) {
+      numCell.textContent = "—";
+      btCell.textContent = "CUTOFF";
+      utcCell.textContent = "—";
+      cdCell.textContent = "NO MORE RALLIES";
+      cdCell.className = "cd-cell cd-val-cell";
+      return;
+    }
+    numCell.textContent = `#${info.rallyNum}`;
+    btCell.textContent = `@ ${formatMMSS(info.remBearSec)}`;
+    utcCell.textContent = formatUTC(info.openMs);
+
+    const diffSec = (info.openMs - now) / 1000;
+    if (diffSec >= 1) {
+      cdCell.textContent = `${formatMMSS(Math.floor(diffSec))}.${Math.floor((diffSec % 1) * 10)}`;
+      cdCell.className = "cd-cell cd-val-cell " + (diffSec <= 5 ? "cd-red" : diffSec <= 10 ? "cd-amber" : "cd-cyan");
+    } else {
+      cdCell.textContent = "NOW";
+      cdCell.className = "cd-cell cd-val-cell cd-green";
+    }
+  });
+}, 100);
+
+document.querySelectorAll(".quick-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const sec = parseInt(btn.dataset.sec, 10);
+    document.getElementById("bear-start-utc").value = formatUTC(nowMs() + sec * 1000);
+  });
+});
+
+document.getElementById("btn-bear-start").addEventListener("click", () => {
+  if (!state.isCoordinator) return toast("View-only mode.");
+  const startMs = parseUTCToNextMs(document.getElementById("bear-start-utc").value);
+  if (!startMs) return toast("Enter BT Start UTC (HH:MM:SS) or click a quick button.");
+  if (!state.leads.length) return toast("No joiners connected yet.");
+
+  const intervalSec = Math.max(1, parseInt(document.getElementById("bear-interval").value, 10) || 10);
+  const cycleSec = Math.max(60, parseInt(document.getElementById("bear-cycle").value, 10) || 320);
+  const cutoffSec = Math.max(0, parseInt(document.getElementById("bear-cutoff").value, 10) || 320);
+
+  const slots = {};
+  state.leads.forEach((l, idx) => { slots[l.id] = idx; });
+
+  set(roomRef("bear"), {
+    active: true,
+    startMs,
+    durationSec: 1800,
+    intervalSec,
+    cycleSec,
+    cutoffSec,
+    slots,
+    pushedAtMs: nowMs()
+  });
+  toast(`Bear Mode live for ${state.leads.length} joiners @ ${formatUTC(startMs)} UTC`);
+});
+
+document.getElementById("btn-bear-stop").addEventListener("click", () => {
+  if (!state.isCoordinator) return toast("View-only mode.");
+  set(roomRef("bear"), { active: false, pushedAtMs: nowMs() });
+  toast("Bear Mode stopped.");
+});
+
+document.getElementById("btn-add-vc").addEventListener("click", () => {
+  const id = "vc_" + Date.now();
+  set(roomRef(`leads/${id}`), { active: true, source: "vc", ign: `Joiner ${state.leads.length + 1}`, marchSec: 0, adjustSec: 0 });
+});
+
+document.getElementById("btn-copy-code").addEventListener("click", () => {
+  navigator.clipboard.writeText(state.roomCode);
+  toast(`Copied room code: ${state.roomCode}`);
+});
+
+document.getElementById("btn-back-main").addEventListener("click", () => {
+  window.location.href = "index.html";
+});
+
+document.getElementById("btn-login-back").addEventListener("click", () => {
+  window.location.href = "index.html";
+});
+
+document.getElementById("btn-enter").addEventListener("click", () => {
+  const code = document.getElementById("login-code").value.trim().toUpperCase();
+  if (code.length < 4 || code.length > 6) return toast("Room Code must be 4–6 characters.");
+  const pin = document.getElementById("login-pin").value.trim();
+  enterBearRoom(code, pin);
+});
+
+// Auto-join using sessionStorage from Main Dashboard
+const urlRoom = new URLSearchParams(window.location.search).get("room") || "";
+try {
+  const saved = JSON.parse(sessionStorage.getItem("ks_auth") || "null");
+  if (saved && saved.code) {
+    document.getElementById("login-code").value = saved.code;
+    document.getElementById("login-pin").value = saved.pin || "";
+    enterBearRoom(saved.code, saved.pin || "");
+  } else if (urlRoom) {
+    document.getElementById("login-code").value = urlRoom.toUpperCase();
+  }
+} catch {}
+</script>
+</body>
+</html>
