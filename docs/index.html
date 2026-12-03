@@ -205,6 +205,7 @@
     <div class="header-right">
       <button id="btn-hotkeys-toggle" class="btn-amber" style="padding:4px 10px; font-size:12px;">Hotkeys: ARMED</button>
       <button id="btn-toggle-opp">Battle Setup / Opponents</button>
+      <button id="btn-bear-mode">Bear Mode</button>
       <span class="badge" id="role-badge">COORDINATOR</span>
       <button id="btn-help" title="Help">?</button>
       <button id="btn-logout">Exit</button>
@@ -452,6 +453,7 @@ function exitToLogin(reason, kicked = false) {
   if (!kicked && state.isCoordinator && state.roomCode) {
     set(roomRef("coordinatorOnline"), false);
   }
+  sessionStorage.removeItem("ks_auth");
   detachRoomListeners();
   state.isCoordinator = false;
   state.roomCode = "";
@@ -460,11 +462,7 @@ function exitToLogin(reason, kicked = false) {
   if (reason) toast(reason);
 }
 
-document.getElementById("btn-enter").addEventListener("click", async () => {
-  const code = document.getElementById("login-code").value.trim().toUpperCase();
-  if (code.length < 4 || code.length > 6) return toast("Room Code must be 4–6 characters.");
-  const pin = document.getElementById("login-pin").value.trim();
-
+async function enterRoom(code, pin) {
   let isCoord = false;
   if (pin.length > 0) {
     try {
@@ -475,6 +473,7 @@ document.getElementById("btn-enter").addEventListener("click", async () => {
     }
   }
 
+  sessionStorage.setItem("ks_auth", JSON.stringify({ code, pin }));
   state.roomCode = code;
   state.isCoordinator = isCoord;
   try {
@@ -499,7 +498,24 @@ document.getElementById("btn-enter").addEventListener("click", async () => {
   document.getElementById("dashboard-screen").classList.remove("hidden");
   renderPresets();
   attachRoomListeners();
+}
+
+document.getElementById("btn-enter").addEventListener("click", () => {
+  const code = document.getElementById("login-code").value.trim().toUpperCase();
+  if (code.length < 4 || code.length > 6) return toast("Room Code must be 4–6 characters.");
+  const pin = document.getElementById("login-pin").value.trim();
+  enterRoom(code, pin);
 });
+
+// Auto-rejoin when returning from Bear Mode
+try {
+  const saved = JSON.parse(sessionStorage.getItem("ks_auth") || "null");
+  if (saved && saved.code) {
+    document.getElementById("login-code").value = saved.code;
+    document.getElementById("login-pin").value = saved.pin || "";
+    enterRoom(saved.code, saved.pin || "");
+  }
+} catch {}
 
 function attachRoomListeners() {
   detachRoomListeners();
@@ -882,6 +898,9 @@ document.getElementById("btn-hotkeys-toggle").addEventListener("click", e => {
 });
 document.getElementById("btn-toggle-opp").addEventListener("click", () => {
   document.getElementById("opp-drawer").classList.toggle("hidden");
+});
+document.getElementById("btn-bear-mode").addEventListener("click", () => {
+  window.location.href = `bear.html?room=${encodeURIComponent(state.roomCode)}`;
 });
 document.getElementById("btn-help").addEventListener("click", () => document.getElementById("help-modal").classList.remove("hidden"));
 document.getElementById("btn-close-help").addEventListener("click", () => document.getElementById("help-modal").classList.add("hidden"));
