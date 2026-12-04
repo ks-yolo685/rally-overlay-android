@@ -81,6 +81,7 @@
     }
     .btn-primary { background: var(--accent); color: #06101c; border-color: var(--accent); }
     .btn-green { background: #166534; border-color: var(--green); color: #dcfce7; }
+    .btn-amber { background: #78350f; border-color: var(--amber); color: #fef3c7; }
     .btn-red { background: #7f1d1d; border-color: var(--red); color: #fee2e2; }
     .row-between {
       display: flex;
@@ -101,8 +102,9 @@
     .badge-green { border-color: #166534; color: #4ade80; background: #052e16; }
     .badge-amber { border-color: #92400e; color: #fbbf24; background: #451a03; }
 
-    /* Live Preview & Hidden PiP Video */
+    /* Live Preview & Visible PiP Video */
     .preview-wrap {
+      position: relative;
       border: 1px solid var(--border);
       border-radius: 10px;
       overflow: hidden;
@@ -115,13 +117,12 @@
       height: auto;
     }
     #pip-video {
-      position: fixed;
-      width: 1px;
-      height: 1px;
-      opacity: 0.01;
-      pointer-events: none;
-      bottom: 0;
-      right: 0;
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: transparent;
     }
     .march-row {
       display: flex;
@@ -145,7 +146,8 @@
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.2s;
-      white-space: nowrap;
+      max-width: 92vw;
+      text-align: center;
     }
     #toast.show { opacity: 1; }
   </style>
@@ -188,9 +190,11 @@
 
   <div class="preview-wrap">
     <canvas id="pip-canvas" width="480" height="170"></canvas>
+    <video id="pip-video" muted playsinline webkit-playsinline disableremoteplayback></video>
   </div>
 
-  <button id="btn-pip" class="btn-green" style="margin-bottom: 12px;">Launch Floating PiP</button>
+  <button id="btn-pip" class="btn-green" style="margin-bottom: 6px;">Launch Floating PiP</button>
+  <div id="lbl-stream-state" style="font-size:11px; color:var(--muted); text-align:center; margin-bottom:12px;">Stream: Initializing...</div>
 
   <div class="field" style="margin-bottom: 6px;">
     <label>Update March Time (45 / 130 / 1:30)</label>
@@ -211,12 +215,11 @@
   </p>
 </section>
 
-<video id="pip-video" muted playsinline autoplay></video>
 <div id="toast"></div>
 
 <script type="module">
-import { getDatabase, ref, update, remove, onValue, onDisconnect } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, update, remove, onValue, onDisconnect } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 /* ============================================================================
    1. FIREBASE INIT & CLOCK SYNC
@@ -343,6 +346,7 @@ const canvas = document.getElementById("pip-canvas");
 const ctx = canvas.getContext("2d");
 const video = document.getElementById("pip-video");
 let streamReady = false;
+let framePulse = false;
 
 function drawHUD(bg, border, topText, mainText, mainColor) {
   const w = canvas.width;
@@ -372,6 +376,11 @@ function drawHUD(bg, border, topText, mainText, mainColor) {
     ctx.font = "800 56px -apple-system, BlinkMacSystemFont, sans-serif";
     ctx.fillText(mainText, w / 2, h / 2);
   }
+
+  // Imperceptible 1px heartbeat so iOS captureStream() never freezes on static frames
+  framePulse = !framePulse;
+  ctx.fillStyle = framePulse ? "rgba(255,255,255,0.02)" : "rgba(0,0,0,0.02)";
+  ctx.fillRect(w - 1, h - 1, 1, 1);
 }
 
 function drawIdle() {
@@ -502,7 +511,7 @@ function tickOverlay() {
     const deployLeft = Math.ceil((impactMs - now) / 1000);
     drawHUD("#0b0f17", "#f59e0b", `${label} • DEPLOY`, formatMMSS(deployLeft), "#fbbf24");
   } else {
-    drawHUD("#0d131f", "#263248", "", "STANDBY", "#64748b");
+    drawIdle();
   }
 }
 
@@ -530,6 +539,149 @@ document.getElementById("chk-live-vibe").addEventListener("change", e => {
   syncStimuliCheckboxes(state.audioEnabled, e.target.checked);
 });
 
+function isPiPOpen() {
+  return Boolean(
+    document.pictureInPictureElement === video ||
+    video.webkitPresentationMode === "picture-in-picture"
+  );
+}
+
+function updatePipUI() {
+  const btn = document.getElementById("btn-pip");
+  const lbl = document.getElementById("lbl-stream-state");
+  if (!btn || !lbl) return;
+
+  if (isPiPOpen()) {
+    btn.textContent = "Exit Floating PiP";
+    btn.className = "btn-amber";
+    lbl.textContent = "Stream: Floating PiP Active";
+    lbl.style.color = "var(--green)";
+    return;
+  }
+
+  if (!streamReady) {
+    btn.textContent = "Launch Floating PiP";
+    btn.className = "btn-green";
+    lbl.textContent = "Stream: Ready to start";
+    lbl.style.color = "var(--muted)";
+    return;
+  }
+
+  if (video.paused || video.readyState < 2) {
+    btn.textContent = "Start Stream & Launch PiP";
+    btn.className = "btn-amber";
+    lbl.textContent = "Stream: Paused (Low Power Mode / waiting for tap)";
+    lbl.style.color = "var(--amber)";
+  } else {
+    btn.textContent = "Launch Floating PiP";
+    btn.className = "btn-green";
+    lbl.textContent = "Stream: Live & Ready for PiP";
+    lbl.style.color = "var(--green)";
+  }
+}
+
+["playing", "pause", "loadeddata", "loadedmetadata", "suspend", "enterpictureinpicture", "leavepictureinpicture", "webkitpresentationmodechanged"].forEach(ev => {
+  video.addEventListener(ev, updatePipUI);
+});
+
+// Allow tapping the preview box directly to wake a paused video stream in Low Power Mode
+video.addEventListener("click", () => {
+  if (streamReady && video.paused) {
+    const p = video.play();
+    if (p && typeof p.then === "function") {
+      p.then(updatePipUI).catch(() => {});
+    }
+  }
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && state.roomCode) {
+    tickOverlay();
+    updatePipUI();
+  }
+});
+
+function primeVideoStream() {
+  if (!canvas.captureStream) return null;
+  tickOverlay();
+  if (!streamReady) {
+    const stream = canvas.captureStream(15);
+    // WebKit workaround (Bug 262479): toggle controls around srcObject assignment
+    video.controls = true;
+    video.srcObject = stream;
+    video.controls = false;
+    streamReady = true;
+  }
+  const p = video.play();
+  if (p && typeof p.then === "function") {
+    p.then(updatePipUI).catch(updatePipUI);
+  }
+  updatePipUI();
+  return p;
+}
+
+function enterPiPNow(fromDeferredPlay = false) {
+  // 1. WebKit synchronous PiP API on iOS/macOS Safari
+  if (typeof video.webkitSupportsPresentationMode === "function" &&
+      video.webkitSupportsPresentationMode("picture-in-picture")) {
+    try {
+      const next = video.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture";
+      video.webkitSetPresentationMode(next);
+      updatePipUI();
+      return;
+    } catch (err) {
+      if (fromDeferredPlay && err.name === "NotAllowedError") {
+        updatePipUI();
+        toast("Stream unlocked — tap Launch Floating PiP once more.");
+        return;
+      }
+      toast(`Safari PiP error (${err.name}): ${err.message}`);
+      return;
+    }
+  }
+
+  // 2. Standard PiP API (Chrome, Edge, Safari fallback)
+  if (typeof video.requestPictureInPicture === "function") {
+    if (document.pictureInPictureElement === video) {
+      document.exitPictureInPicture().catch(() => {});
+      return;
+    }
+    video.requestPictureInPicture().then(updatePipUI).catch(err => {
+      if (fromDeferredPlay && err.name === "NotAllowedError") {
+        updatePipUI();
+        toast("Stream unlocked — tap Launch Floating PiP once more.");
+        return;
+      }
+      // Fallback: expose native fullscreen player so iOS user can tap built-in PiP icon
+      video.controls = true;
+      if (typeof video.webkitEnterFullscreen === "function") {
+        try {
+          video.webkitEnterFullscreen();
+          toast("Tap the PiP icon in the fullscreen player.");
+          return;
+        } catch {}
+      }
+      toast(`PiP blocked (${err.name}): ${err.message}`);
+    });
+    return;
+  }
+
+  // 3. Last-resort iOS fullscreen player fallback
+  if (typeof video.webkitEnterFullscreen === "function") {
+    try {
+      video.controls = true;
+      video.webkitEnterFullscreen();
+      toast("Tap the PiP icon in the fullscreen player.");
+      return;
+    } catch (err) {
+      toast(`Fullscreen PiP failed (${err.name}): ${err.message}`);
+      return;
+    }
+  }
+
+  toast("PiP is not supported in this browser.");
+}
+
 document.getElementById("btn-join").addEventListener("click", async () => {
   unlockAudio();
   const code = document.getElementById("inp-code").value.trim().toUpperCase();
@@ -554,6 +706,14 @@ document.getElementById("btn-join").addEventListener("click", async () => {
   state.active = marchSec > 0;
   state.serviceStartMs = nowMs();
 
+  document.getElementById("lbl-room").textContent = `ROOM: ${code} • ${ign}`;
+  document.getElementById("inp-live-march").value = marchSec > 0 ? formatMMSS(marchSec) : "";
+  document.getElementById("join-card").classList.add("hidden");
+  document.getElementById("live-card").classList.remove("hidden");
+
+  // Start canvas -> video playback synchronously inside the Connect tap (user gesture)
+  primeVideoStream();
+
   const leadRef = ref(db, `rooms/${code}/leads/${leadId}`);
   await update(leadRef, {
     ign,
@@ -562,12 +722,7 @@ document.getElementById("btn-join").addEventListener("click", async () => {
     active: marchSec > 0
   });
 
-  document.getElementById("lbl-room").textContent = `ROOM: ${code} • ${ign}`;
-  document.getElementById("inp-live-march").value = marchSec > 0 ? formatMMSS(marchSec) : "";
-  document.getElementById("join-card").classList.add("hidden");
-  document.getElementById("live-card").classList.remove("hidden");
-
-  // Subscribe to global wave & own lead node (for active toggle, adjustSec, counterWave)
+  // Subscribe to global wave, own lead node, presence, bear mode & onDisconnect cleanup
   unsubs.forEach(fn => fn());
   const u1 = onValue(ref(db, `rooms/${code}/wave`), snap => {
     state.roomWave = snap.val() || null;
@@ -603,33 +758,44 @@ document.getElementById("btn-join").addEventListener("click", async () => {
     }
   });
   unsubs = [u1, u2, u3, u4, u5];
-
-  // Prepare canvas -> video stream for PiP
-  if (!streamReady && canvas.captureStream) {
-    tickOverlay();
-    video.srcObject = canvas.captureStream(15);
-    streamReady = true;
-  }
 });
 
-document.getElementById("btn-pip").addEventListener("click", async () => {
+document.getElementById("btn-pip").addEventListener("click", () => {
   unlockAudio();
-  try {
-    if (!streamReady && canvas.captureStream) {
-      tickOverlay();
-      video.srcObject = canvas.captureStream(15);
-      streamReady = true;
-    }
-    await video.play();
-    if (video.requestPictureInPicture) {
-      await video.requestPictureInPicture();
-    } else if (video.webkitSetPresentationMode) {
-      video.webkitSetPresentationMode("picture-in-picture");
-    } else {
-      toast("PiP not supported in this browser — open in Safari.");
-    }
-  } catch (err) {
-    toast("Could not start PiP. Try tapping Launch again.");
+
+  if (window.navigator.standalone) {
+    return toast("Open this link directly in Safari — Home Screen web apps block PiP on iOS.");
+  }
+
+  // Exit if already in PiP
+  if (isPiPOpen()) {
+    enterPiPNow(false);
+    return;
+  }
+
+  // If stream is already playing and has decoded frames, launch PiP synchronously in this tap
+  if (streamReady && !video.paused && video.readyState >= 2) {
+    enterPiPNow(false);
+    return;
+  }
+
+  // Low Power Mode / paused stream path: explicitly unlock playback inside this user gesture
+  const playPromise = primeVideoStream();
+  if (playPromise && typeof playPromise.then === "function") {
+    playPromise.then(() => {
+      updatePipUI();
+      if (video.readyState >= 2) {
+        enterPiPNow(true);
+      } else {
+        toast("Stream started — tap Launch Floating PiP once more.");
+      }
+    }).catch(err => {
+      video.controls = true;
+      updatePipUI();
+      toast(`Playback blocked (${err.name}). Tap Play on preview, then Launch PiP.`);
+    });
+  } else {
+    toast("Stream initialized — tap Launch Floating PiP once more.");
   }
 });
 
@@ -652,6 +818,16 @@ document.getElementById("btn-leave").addEventListener("click", async () => {
   if (document.pictureInPictureElement) {
     try { await document.exitPictureInPicture(); } catch {}
   }
+  if (video.webkitPresentationMode === "picture-in-picture" && typeof video.webkitSetPresentationMode === "function") {
+    try { video.webkitSetPresentationMode("inline"); } catch {}
+  }
+  if (video.srcObject && typeof video.srcObject.getTracks === "function") {
+    video.srcObject.getTracks().forEach(t => t.stop());
+  }
+  video.srcObject = null;
+  video.controls = false;
+  streamReady = false;
+  updatePipUI();
   unsubs.forEach(fn => fn());
   unsubs = [];
   if (state.roomCode) {
